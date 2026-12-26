@@ -55,7 +55,7 @@
   };
   ui.brand = function (parent) {
     var b = ui.el('div', 'brand', parent);
-    ui.mark(b); ui.el('span', 'brand-name', b, 'Home Box');
+    ui.mark(b); ui.el('span', 'brand-name', b, 'Home Box IPTV');
     return b;
   };
 

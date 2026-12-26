@@ -27,7 +27,7 @@
     var net = function () { ui.cls(ui.off, 'show', navigator.onLine === false && !window.HB_DEMO); ui.text(ui.offText, t('offline')); };
     window.addEventListener('online', net); window.addEventListener('offline', net); net();
   };
-  ui.tickClock = function () { ui.text(ui.clock, HB.i18n.time(Date.now())); };
+  ui.tickClock = function () { ui.cls(ui.root, 'h12', HB.i18n.h12); ui.text(ui.clock, HB.i18n.time(Date.now())); };
 
   /* ---------- hints ---------- */
   ui.hints = function (list) {
@@ -167,6 +167,7 @@
     overlays.push(d); draw(); void wrap.offsetWidth; ui.cls(wrap, 'show', true);
     return d;
   };
+  ui.closeDialogs = function () { overlays.slice().forEach(function (d) { d.close(); }); };
   ui.overlayOpen = function () { return overlays.length > 0; };
 
   /* ---------- the window: live picture showing through a hole in the room ----------
@@ -243,13 +244,13 @@
   D.load = function (r) {
     D.playlist = r.playlist; D.channels = r.channels || []; D.byId = Object.create(null); D.map = Object.create(null); D.nums = Object.create(null); sorted = Object.create(null);
     D.channels.forEach(function (c) { D.byId[c.id] = c; D.nums[c.num] = c; var g = 'g:' + (c.group || ''); (D.map[g] || (D.map[g] = [])).push(c); });
-    D.groups = (r.groups || []).map(function (g) { var k = 'g:' + (g.name || ''); return { key: k, name: g.name || t('nogroup'), count: (D.map[k] || []).length }; }).filter(function (g) { return g.count; });
+    D.groups = (r.groups || []).map(function (g) { var k = 'g:' + (g.name || ''); return { key: k, name: g.name || '', count: (D.map[k] || []).length }; }).filter(function (g) { return g.count; });
   };
   D.byNum = function (n) { return D.nums && D.nums[n]; };
   D.pick = function (ids) { return ids.map(function (i) { return D.byId[i]; }).filter(Boolean); };
   D.sections = function () {
     return [{ key: '*fav', name: t('fav'), icon: 'heartline', count: D.pick(HB.store.favorites()).length }, { key: '*recent', name: t('recent'), icon: 'clock', count: D.pick(HB.store.recent()).length },
-      { key: '*all', name: t('all'), icon: 'grid', count: D.channels.length, last: true }].concat(D.groups);
+      { key: '*all', name: t('all'), icon: 'grid', count: D.channels.length, last: true }].concat(D.groups.map(function (g) { return g.name ? g : { key: g.key, name: t('nogroup'), count: g.count }; }));
   };
   D.list = function (key) {
     if (key === '*fav') return D.pick(HB.store.favorites());
@@ -307,7 +308,7 @@
   };
   /* Opens a playlist and goes home. */
   ui.openPlaylist = function (id, toast) {
-    ui.setBusy(t('loadingList'));
+    ui.closeDialogs(); ui.setBusy(t('loadingList'));
     return HB.store.setActive(id).then(function (r) {
       ui.win.stop(); D.load(r); HB.search.build(D.channels);
       try { var e = HB.epg.load(r.playlist, D.channels); if (e && e.catch) e.catch(function () {}); } catch (x) {}
@@ -320,7 +321,7 @@
     ui.dialog({ title: t('failed'), text: HB.i18n.error(e && e.code), items: items });
   };
   ui.addPlaylist = function (o, retry, extra) {
-    ui.setBusy(t('loadingPl'));
+    ui.closeDialogs(); ui.setBusy(t('loadingPl'));
     return HB.store.addPlaylist(o).then(function (p) {
       return ui.openPlaylist(p.id, t('readyPl', { n: HB.i18n.channels(p.count) })).then(function () { return p; });
     }, function (e) { ui.setBusy(null); ui.loadError(e, retry, extra); throw e; });

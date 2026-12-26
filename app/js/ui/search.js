@@ -154,7 +154,7 @@
     ui.win.stop(); ui.win.open(false);
     ui.text(I.title, I.o.title); ui.text(I.hint, I.o.hint || ''); I.kb.set(inputRows()); if (I.o.mode === 'url' && !I.v) { I.v = 'http://'; } I.kb.r = 1; I.kb.setActive(true); I.draw(); ui.text(I.err, '');
   };
-  I.draw = function () { ui.text(I.text, I.v.replace(/ /g, '\u00a0')); };
+  I.draw = function () { ui.text(I.text, I.v.replace(/ /g, '\u00a0')); ui.cls(I.text.parentNode.parentNode, 'long', I.text.offsetWidth > 1400); };
   I.press = function (o) {
     ui.text(I.err, '');
     if (o.a === 'shift') { I.shift = !I.shift; I.kb.set(inputRows(), true); I.kb.find('shift'); return; }

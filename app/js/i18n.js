@@ -36,7 +36,7 @@
     removed: 'Плейлист удалён', refreshed: 'Плейлист обновлён: {n}', updatedAt: 'обновлён {t}', active: 'Открыт', today: 'сегодня в {t}',
     language: 'Язык', clock: 'Часы', h24: '24 часа', h12: '12 часов', order: 'Порядок каналов', about: 'О приложении',
     aboutText: 'Home Box IPTV показывает каналы из плейлистов, которые вы добавили сами. В приложении нет своих каналов и ссылок на них.',
-    exitQ: 'Выйти из Home Box?', exit: 'Выйти', stay: 'Остаться',
+    exitQ: 'Выйти из Home Box IPTV?', exit: 'Выйти', stay: 'Остаться',
     failed: 'Плейлист не загрузился', fixUrl: 'Исправить адрес', tryAgain: 'Повторить',
     E_NET: 'Телевизор не смог открыть адрес. Проверьте интернет и ссылку.', E_401: 'Сервер просит логин. Проверьте логин и пароль у провайдера.',
     E_403: 'Сервер отказал в доступе. Возможно, подписка закончилась.', E_404: 'По этому адресу ничего нет. Проверьте ссылку.',
@@ -77,7 +77,7 @@
     removed: 'Playlist deleted', refreshed: 'Playlist refreshed: {n}', updatedAt: 'updated {t}', active: 'Open', today: 'today at {t}',
     language: 'Language', clock: 'Clock', h24: '24-hour', h12: '12-hour', order: 'Channel order', about: 'About',
     aboutText: 'Home Box IPTV plays channels from playlists you add yourself. The app contains no channels and no links to them.',
-    exitQ: 'Exit Home Box?', exit: 'Exit', stay: 'Stay',
+    exitQ: 'Exit Home Box IPTV?', exit: 'Exit', stay: 'Stay',
     failed: 'The playlist did not load', fixUrl: 'Correct the address', tryAgain: 'Try again',
     E_NET: 'The TV could not open the address. Check the internet connection and the link.', E_401: 'The server asks for a login. Check the login and password with your provider.',
     E_403: 'The server refused access. The subscription may have ended.', E_404: 'There is nothing at this address. Check the link.',
@@ -91,6 +91,7 @@
 
   var i18n = HB.i18n = {
     get lang() { return lang; },
+    get h12() { return h12; },
     detect: function () {
       var l = '';
       try { l = (window.tizen && tizen.systeminfo && navigator.language) || navigator.language || ''; } catch (e) {}

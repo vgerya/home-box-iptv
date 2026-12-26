@@ -20,7 +20,7 @@ def ok(c, m): print(('ok   ' if c else 'FAIL ') + m); None if c else fails.appen
 with sync_playwright() as pw:
     b = pw.chromium.launch(args=['--allow-file-access-from-files'])
     def page(url, errs):
-        c = b.new_context(viewport={'width': 1920, 'height': 1080}, locale='ru-RU'); p = c.new_page(); p.on('pageerror', lambda e: errs.append(str(e))); p.goto(url); return p
+        c = b.new_context(viewport={'width': 1920, 'height': 1080}, locale='ru-RU'); c.add_init_script('window.HB_LINK_PORT=8975'); p = c.new_page(); p.on('pageerror', lambda e: errs.append(str(e))); p.goto(url); return p
     errs = []
     s = (R/'demo/demo.html').read_text().replace('<link rel="stylesheet" href="demo.css">', '').replace('class="demo"', 'class="tv"').replace('<script src="demo-remote.js"></script>', '')
     t = R/'demo/_t.html'; t.write_text(s)
@@ -61,7 +61,7 @@ with sync_playwright() as pw:
     p.context.close()
 
     # real app + real service + 20 000 channels
-    sv = subprocess.Popen(['node', str(R/'app/service/service.js')], stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(1.2); errs = []
+    sv = subprocess.Popen(['node', str(R/'app/service/service.js')], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(os.environ, HB_PORT='8975')); time.sleep(1.2); errs = []
     try:
         p = page('http://127.0.0.1:%d/app/index.html' % PORT, errs); J, K = p.evaluate, p.keyboard
         p.wait_for_function("HB.ui.screens.add.info", timeout=12000); info = J("HB.ui.screens.add.info"); p.wait_for_timeout(300); p.screenshot(path='/tmp/shots/real-add.png')
@@ -75,7 +75,7 @@ with sync_playwright() as pw:
           a.sort((x,y)=>x-y);b.sort((x,y)=>x-y);return {med:a[150],p99:a[297],max:a[299],frame:b[150],frame99:b[297],idx:HB.ui.screens.home.list.index}}""")
         print('key->focus ms', {k: round(v, 2) for k, v in m.items()}); ok(m['idx'] == 300 and m['p99'] < 8, 'holding down: p99 under 8 ms')
         ts = J("""()=>{const o=[];for(const q of ['к','ка','канал','канал 19','rfyfk','zzz']){const t=performance.now();HB.ui.screens.home;HB.search.query(q,300);o.push(+(performance.now()-t).toFixed(1))}const t=performance.now();HB.ui.setSort('name');HB.ui.data.list('*all');o.push('sort '+(performance.now()-t).toFixed(0));HB.ui.setSort('num');return o}"""); print('search ms', ts)
-        p.keyboard.press('F4'); J("HB.ui.screens.search.press({ch:'к'})"); d = J("()=>{const t=performance.now();HB.ui.screens.search.press({ch:'а'});return performance.now()-t}"); ok(d < 100, 'search keystroke with render %.0f ms' % d)
+        p.keyboard.press('F4'); p.wait_for_timeout(50); J("HB.ui.screens.search.press({ch:'к'})"); d = J("()=>{const t=performance.now();HB.ui.screens.search.press({ch:'а'});return performance.now()-t}"); ok(d < 100, 'search keystroke with render %.0f ms' % d)
         p.reload(); t0 = time.time(); p.wait_for_function("window.HB&&HB.ui&&HB.ui.current&&HB.ui.current()&&HB.ui.current().id=='home'", timeout=20000); print('warm start %.2fs' % (time.time()-t0)); ok(J(  "HB.ui.screens.home.list.index") == 300, 'last channel restored after restart'); p.wait_for_timeout(300); p.screenshot(path='/tmp/shots/real-20k.png')
         ok(not errs, 'no script errors %s' % errs[:3])
     finally: sv.terminate()
