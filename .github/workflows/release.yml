@@ -1,0 +1,111 @@
+# Runs only when the owner presses "Run workflow" on the Actions page.
+name: Выпустить релиз
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: Что выпустить
+        type: choice
+        options: [Samsung TV, Android]
+        default: Samsung TV
+      version:
+        description: Версия, например 1.0.0
+        required: true
+        default: 1.0.0
+      preview:
+        description: Предварительный релиз
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      PREVIEW: ${{ inputs.preview }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - name: Проверить номер версии
+        run: '[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Версия должна быть вида 1.0.0"; exit 1; }'
+
+      # --- Samsung TV -------------------------------------------------------
+      - name: Собрать пакет для Samsung
+        if: inputs.what == 'Samsung TV'
+        run: |
+          # the accepted commit is the one the installer uses
+          REF=$(sed -n 's/^REF=\([0-9a-f]\{40\}\).*/\1/p' tools/install-tv.sh)
+          [ -n "$REF" ] || { echo "::error::В tools/install-tv.sh нет номера коммита"; exit 1; }
+          mkdir -p out /tmp/tv
+          git archive "$REF" | tar x -C /tmp/tv
+          grep -q " version=\"$VERSION\"" /tmp/tv/app/config.xml || { echo "::error::В app/config.xml другая версия"; exit 1; }
+          (cd /tmp/tv/app && zip -q -9 -r -X "$GITHUB_WORKSPACE/out/HomeBoxIPTV.wgt" . -x 'service/phone.html' -x '.*' -x '*/.*')
+          cp docs/INSTALL-TV.md tools/install-tv.sh out/
+          cat > notes.md <<'T'
+          IPTV-плеер для телевизоров Samsung с Tizen 4.0 и новее (модели с 2018 года).
+
+          Файл `HomeBoxIPTV.wgt` не подписан: телевизору нужна подпись вашим сертификатом. Проще всего запустить `install-tv.sh` на компьютере с Tizen Studio, он подпишет и установит приложение. Подробности в `INSTALL-TV.md`.
+
+          Приложение не содержит каналов и плейлистов.
+          T
+          echo "TAG=tizen-v$VERSION" >> "$GITHUB_ENV"
+          echo "TITLE=Home Box IPTV $VERSION для Samsung TV" >> "$GITHUB_ENV"
+          echo "TARGET=$GITHUB_SHA" >> "$GITHUB_ENV"
+          printf '\nСобрано из проверенного коммита %s.\n' "$REF" >> notes.md
+
+      # --- Android ----------------------------------------------------------
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        if: inputs.what == 'Android'
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        if: inputs.what == 'Android'
+        with:
+          gradle-version: 8.14.3
+
+      - name: Собрать и подписать APK
+        if: inputs.what == 'Android'
+        env:
+          KEYSTORE: ${{ secrets.HOMEBOX_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.HOMEBOX_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.HOMEBOX_KEY_ALIAS }}
+        run: |
+          [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] && [ -n "$ALIAS" ] || { echo "::error::Добавьте секреты HOMEBOX_KEYSTORE_BASE64, HOMEBOX_KEYSTORE_PASSWORD и HOMEBOX_KEY_ALIAS"; exit 1; }
+          grep -q "versionName = \"$VERSION\"" android/app/build.gradle.kts || { echo "::error::В android/app/build.gradle.kts другая версия"; exit 1; }
+          umask 077
+          printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$RUNNER_TEMP/release.jks" "$PASSWORD" "$ALIAS" "$PASSWORD" > "$RUNNER_TEMP/keys.properties"
+          export HOMEBOX_KEYSTORE="$RUNNER_TEMP/keys.properties"
+          (cd android && gradle --no-daemon testReleaseUnitTest assembleRelease)
+          rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/keys.properties"
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK" | tee cert.txt
+          ! grep -q 'CN=Android Debug' cert.txt || { echo "::error::APK подписан отладочным ключом"; exit 1; }
+          mkdir -p out && cp "$APK" "out/HomeBoxIPTV-$VERSION.apk"
+          cat > notes.md <<'T'
+          IPTV-плеер для телефонов, планшетов и Android TV, Android 6 и новее.
+
+          Скачайте APK на устройство, откройте его и разрешите установку из этого источника.
+
+          Приложение не содержит каналов и плейлистов.
+          T
+          echo "TAG=android-v$VERSION" >> "$GITHUB_ENV"
+          echo "TITLE=Home Box IPTV $VERSION для Android" >> "$GITHUB_ENV"
+          echo "TARGET=$GITHUB_SHA" >> "$GITHUB_ENV"
+
+      - name: Создать релиз
+        run: |
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          [ "$PREVIEW" = true ] && FLAG=--prerelease || FLAG=
+          gh release create "$TAG" out/* --target "$TARGET" --title "$TITLE" --notes-file notes.md $FLAG
