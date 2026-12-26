@@ -295,24 +295,25 @@
   }
 
   /* The service on the TV downloads what the web engine cannot. null = there is no service now. */
-  function viaLink(url) {
+  function viaLink(url, signal) {
     var l = HB.link;
     if (!l || !l.available || typeof l.fetchText !== 'function') return Promise.resolve(null);
-    return Promise.resolve(l.fetchText(url)).catch(function (e) {
+    return Promise.resolve(l.fetchText(url, { signal: signal })).catch(function (e) {
       if (e && e.code === 'NO_LINK') return null;
       throw e && e.code ? e : err('NET');
     });
   }
 
   async function download(url, onProgress, signal) {
-    /* the web engine drops user:pass@ from the address, the service keeps it */
-    var login = /^https?:\/\/[^/?#]*@/i.test(url), data = login ? await viaLink(url) : null, u8, other;
+    /* the web engine drops user:pass@ from the address, the service keeps it.
+       link.direct (Android): the page may not read other sites at all */
+    var login = /^https?:\/\/[^/?#]*@/i.test(url), direct = !!(HB.link && HB.link.direct), data = login || direct ? await viaLink(url, signal) : null, u8, other;
     check(signal);
     if (data === null) {
       try { data = await xhrBytes(url, onProgress, signal); } catch (e) {
         /* CORS or TLS trouble; or the service has started only now */
         if (e.code !== 'NET' && !(login && e.code === 'HTTP_401')) throw e;
-        data = await viaLink(url);
+        data = await viaLink(url, signal);
         if (data === null) throw e;
       }
       check(signal);
@@ -320,7 +321,7 @@
         u8 = new Uint8Array(data);
         /* a .gz file: only the service can unpack it */
         if (u8[0] === 0x1f && u8[1] === 0x8b) {
-          other = await viaLink(url);
+          other = await viaLink(url, signal);
           check(signal);
           if (other === null) throw err('NOT_M3U');
           data = other;
