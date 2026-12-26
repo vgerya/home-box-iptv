@@ -14,18 +14,19 @@
     V.cards = [-2, -1, 0, 1, 2].map(function (o) {
       var c = { el: el('div', 'pcard', V.track), off: o };
       c.tile = new ui.Tile(c.el, 'tile-xl'); c.msg = el('div', 'pc-msg', c.el); c.sub = el('div', 'pc-sub', c.el); c.bar = el('div', 'load', c.el); el('i', '', c.bar);
+      if (Math.abs(o) === 1) c.edge = new ui.Tile(c.el, 'tile-edge ' + (o < 0 ? 'te-l' : 'te-r'));
       c.el.setAttribute('aria-hidden', o !== 0); return c;
     });
     V.mid = V.cards[2]; ui.cls(V.mid.el, 'mid', true);
     V.edge = el('div', 'win-edge', V.stage);
-    V.big = M.btn(V.edge, 'ib expand', 'expand', t('expand'), function () { V.full(true); });
+    V.big = M.btn(V.edge, 'ib expand', 'expand', { k: 'expand' }, function () { V.full(true); });
     V.cap = el('div', 'win-cap', V.edge); V.capN = el('div', 'cap-n', V.cap); V.capP = el('div', 'cap-p', V.cap);
     V.mid.el.addEventListener('click', V.tap); V.mid.el.setAttribute('role', 'button'); V.mid.el.tabIndex = 0;
     V.swipe(V.stage);
     /* mini player over the bottom bar */
     var m = V.mini = el('div', 'mini', M.shell); V.slot = el('div', 'mini-slot', el('div', 'mini-cell', m)); V.mTile = new ui.Tile(V.slot);
-    V.mBody = M.btn(m, 'mini-b', null, t('expand'), function () { V.full(true); }); V.mName = el('span', 'mini-n', V.mBody); V.mNow = el('span', 'mini-p', V.mBody);
-    V.mPrev = M.btn(m, 'ib', 'chevl', t('prev'), function () { V.step(-1); }); V.mNext = M.btn(m, 'ib', 'chev', t('nextCh'), function () { V.step(1); });
+    V.mBody = M.btn(m, 'mini-b', null, { k: 'expand' }, function () { V.full(true); }); V.mName = el('span', 'mini-n', V.mBody); V.mNow = el('span', 'mini-p', V.mBody);
+    V.mPrev = M.btn(m, 'ib', 'chevl', { k: 'prev' }, function () { V.step(-1); }); V.mNext = M.btn(m, 'ib', 'chev', { k: 'nextCh' }, function () { V.step(1); });
     m.addEventListener('click', function (e) { if (V.slot.contains(e.target)) V.full(true); });
     V.buildInfo();
   };
@@ -46,12 +47,14 @@
     ui.text(V.iName, ch.name); ui.text(V.iNum, ch.num); V.iHeart.set(ch);
     ui.text(V.iTitle, p ? p.title : t('noEpg')); ui.cls(V.iTitle, 'dim', !p); ui.cls(V.iTime, 'gone', !p);
     if (p) { ui.text(V.iSpan, HB.i18n.span(p)); ui.scaleX(V.iBar, (n - p.start) / (p.stop - p.start)); ui.text(V.iLeft, HB.i18n.left(p.stop - n)); }
-    ui.text(V.iDesc, p ? p.desc || t('noDesc') : t('noGuide')); var key = nx.map(function (x) { return x.start + x.title; }).join() + HB.i18n.h12 + HB.i18n.lang;
+    ui.text(V.iDesc, p ? p.desc || t('noDesc') : t('noGuide')); M.aria(V.iMore, M.say(ch, p)); var key = nx.map(function (x) { return x.start + x.title; }).join() + HB.i18n.h12 + HB.i18n.lang;
     if (V.nxKey !== key) { V.nxKey = key; ui.empty(V.iNext); nx.forEach(function (x, i) { el('span', '', V.iNext, (nx.length === 1 ? t('next') + ' ' : '') + HB.i18n.time(x.start) + '  ' + x.title); }); } ui.cls(V.iNext, 'gone', !nx.length);
     ui.cls(V.infoEl, 'solo', !l);
     ui.text(V.nbL.label, l ? l.name : ''); ui.text(V.nbR.label, r ? r.name : ''); M.aria(V.nbL, l ? t('prev') + ': ' + l.name : ''); M.aria(V.nbR, r ? t('nextCh') + ': ' + r.name : '');
     ui.text(V.mName, ch.name); ui.text(V.mNow, p ? p.title : ch.group || ''); V.mTile.set(ch);
   };
+  /* what a screen reader says about the description block */
+  M.say = function (ch, p) { return t('guide') + ', ' + ch.name + ': ' + (p ? p.title + ', ' + HB.i18n.span(p) + ', ' + HB.i18n.left(p.stop - Date.now()) + '. ' + (p.desc || t('noDesc')) : t('noGuide')); };
   V.near = function (o) { var l = V.ctx.list, n = l.length; return n < 2 ? null : l[(((V.ctx.index + o) % n) + n) % n]; };
 
   /* ---------- choosing a channel ---------- */
@@ -90,7 +93,7 @@
     var live = V.state === 'playing' && !V.moving, err = V.state === 'error', a = V.info && V.info.attempt;
     V.cards.forEach(function (c) {
       var ch = c.off ? V.near(c.off) : V.ch; ui.cls(c.el, 'void', !ch); if (!ch) return;
-      if (c.ch !== ch) { c.ch = ch; c.tile.set(ch, c.off ? 60 : 0); }
+      if (c.ch !== ch) { c.ch = ch; c.tile.set(ch, c.off ? 60 : 0); if (c.edge) c.edge.set(ch, 60); }
       if (c.off || V.moving) { var p = ui.now(ch); ui.text(c.msg, ch.name); ui.text(c.sub, p ? p.title : ''); ui.cls(c.bar, 'show', false); }
     });
     if (!V.moving) {
@@ -98,7 +101,7 @@
       ui.text(V.mid.sub, err ? M.streamError(V.info.code) + ' ' + t('errTap') : ''); ui.cls(V.mid.bar, 'show', /loading|buffering/.test(V.state));
       M.aria(V.mid.el, V.ch ? V.ch.name + ', ' + (live ? t('expand') : V.mid.msg.textContent) : '');
     }
-    ui.cls(V.mid.el, 'live', live); ui.cls(V.slot, 'live', live); ui.cls(M.app, 'playing', live); ui.cls(V.big, 'gone', !live);
+    ui.cls(V.mid.el, 'live', live); ui.cls(V.slot, 'live', live); ui.cls(M.app, 'playing', live); ui.cls(V.track, 'moving', !!V.moving); ui.cls(V.big, 'gone', !live);
     var awake = V.state !== 'idle' && !err && !V.paused; if (awake !== V.awake) { V.awake = awake; M.call('keepScreenOn', awake); }
   };
   /* The name over the picture, when the description has been scrolled away. */
@@ -137,7 +140,7 @@
   /* ---------- where the picture is ---------- */
   V.stageOn = function () { return !M.full.on && (M.split || M.tab === 'channels' || M.tab === 'fav'); };
   V.layout = function () {
-    var W = M.side.clientWidth || M.app.clientWidth, peek = Math.max(26, Math.round(W * 0.075)), h = window.innerHeight, w = Math.min(W - peek * 2, M.split ? Math.round((h - 150) * 16 / 9) : Math.round(h * 0.42 * 16 / 9), 900);
+    var W = M.side.clientWidth || M.app.clientWidth, peek = Math.max(34, Math.round(W * 0.09)), h = window.innerHeight, w = Math.min(W - peek * 2, M.split ? Math.round((h - 150) * 16 / 9) : Math.round(h * 0.42 * 16 / 9), 900);
     V.w = Math.max(200, w); V.h = Math.round(V.w * 9 / 16); V.x = Math.round((W - V.w) / 2);
     V.stage.style.height = V.h + 22 + 'px';
     [V.frame, V.edge].forEach(function (e) { e.style.width = V.w + 'px'; e.style.height = V.h + 'px'; e.style.left = V.x + 'px'; });

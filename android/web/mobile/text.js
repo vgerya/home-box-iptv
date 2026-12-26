@@ -3,7 +3,7 @@
   'use strict';
   var HB = window.HB, M = window.HB.m = { screens: {} };
   var RU = {
-    tabChannels: 'Каналы', expand: 'На весь экран', collapse: 'Свернуть', prev: 'Предыдущий канал', nextCh: 'Следующий канал', play: 'Включить', pause: 'Пауза',
+    tabChannels: 'Каналы', showCtl: 'Показать управление', hideCtl: 'Скрыть управление', expand: 'На весь экран', collapse: 'Свернуть', prev: 'Предыдущий канал', nextCh: 'Следующий канал', play: 'Включить', pause: 'Пауза',
     more: 'Ещё', allDay: 'Вся программа', guide: 'Программа передач', channelNo: 'Канал {n}', noGuide: 'Для этого канала программа не найдена. Смотреть это не мешает.',
     tapToPlay: 'Нажмите, чтобы включить', errTap: 'Нажмите, чтобы повторить', favHint: 'Нажмите на сердечко у канала, и он появится здесь.',
     edit: 'Переставить', editHint: 'Потяните канал за ручку справа', up: 'Выше', down: 'Ниже', searchHint: 'Название или номер канала', menuOf: 'Действия с каналом {name}', drag: 'Переместить {name}',
@@ -20,7 +20,7 @@
     E_FORMAT: 'Телефон не умеет показывать этот формат.', E_PLAYER: 'Не получилось показать этот канал.', E_NO_SOURCE: 'Этот плейлист загружен из файла. Чтобы обновить его, добавьте новый файл.'
   };
   var EN = {
-    tabChannels: 'Channels', expand: 'Full screen', collapse: 'Minimise', prev: 'Previous channel', nextCh: 'Next channel', play: 'Play', pause: 'Pause',
+    tabChannels: 'Channels', showCtl: 'Show controls', hideCtl: 'Hide controls', expand: 'Full screen', collapse: 'Minimise', prev: 'Previous channel', nextCh: 'Next channel', play: 'Play', pause: 'Pause',
     more: 'More', allDay: 'Full schedule', guide: 'TV guide', channelNo: 'Channel {n}', noGuide: 'No guide was found for this channel. You can still watch it.',
     tapToPlay: 'Tap to play', errTap: 'Tap to try again', favHint: 'Tap the heart next to a channel and it will appear here.',
     edit: 'Rearrange', editHint: 'Drag a channel by the handle on the right', up: 'Move up', down: 'Move down', searchHint: 'Channel name or number', menuOf: 'Actions for {name}', drag: 'Move {name}',

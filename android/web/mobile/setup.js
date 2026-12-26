@@ -57,6 +57,7 @@
   };
   M.fail = function (e, retry, file) { if (e && e.code === 'CANCELLED') return M.toast(HB.i18n.t('E_CANCELLED')); M.sheet({ title: t('failed'), text: M.error(e && e.code, file), items: [retry ? { t: t('tryAgain'), f: retry } : null, { t: t('close') }] }); };
   M.openPlaylist = function (id, toast) {
+    M.full.set(false);
     return HB.store.setActive(id).then(function (r) {
       V.halt(); D.load(r); HB.search.build(D.channels); var e = HB.epg.load(r.playlist, D.channels); if (e && e.catch) e.catch(function () {});
       var g = HB.store.get('lastGroup:' + id, '*all'), ch = D.byId[HB.store.get('lastChannel:' + id, '')]; if (g === '*fav' || !D.list(g).length) g = '*all';
@@ -123,7 +124,7 @@
   };
   /* A link or a file from another app. */
   A.shared = function (e) {
-    if (!e) return; M.closeAll(); if (!A.open) A.show(!D.playlist);
+    if (!e) return; M.closeAll(); M.full.set(false); if (!A.open) A.show(!D.playlist);
     if (e.text) { A.take(e.text); M.toast(t('shared')); } else if (e.token) A.token(e);
   };
   A.token = function (e) {

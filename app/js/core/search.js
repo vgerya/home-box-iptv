@@ -136,6 +136,9 @@
     if (!direct && !other) return [];
     if (skOther && skOther.text.length < 3) skOther = null;
     if (sk && !/[a-z4]/.test(sk.text)) sk = null;
+    /* the sound-like key drops repeated letters, so "zzz" would become "z" and find half of the list */
+    if (/([^\d\s])\1\1/i.test(raw)) sk = skOther = null;
+    if (sk && direct.text.length > 1 && sk.text.length < 2) sk = null;
 
     var isNum = /^\d{1,6}$/.test(raw), num = isNum ? +raw : 0;
     var size = (direct || other).text.length, loose = size >= 2, looseAlt = size >= 3;

@@ -18,7 +18,7 @@ def open_page(browser, w, h, errs, demo=True, font=1, lang=None, query='', scale
         def route(r):
             res = r.fetch(); r.fulfill(response=res, body=res.text().replace('<script src="js/ui/base.js">', '<script>' + DEMO + '</script>\n<script src="js/ui/base.js">'))
         p.route('**/mobile.html*', route)
-    p.goto(BASE + '/mobile.html' + query)
+    p.goto(BASE + '/mobile.html' + (query or '?') + '&font=%s' % font)
     if wait: p.wait_for_function("document.body.classList.contains('ready')", timeout=15000); p.wait_for_timeout(500)
     return p
 def drag(p, x0, y0, x1, y1, steps=8, ms=12, hold=0):

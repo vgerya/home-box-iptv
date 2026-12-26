@@ -21,11 +21,15 @@
   M.info = function () { return (HB.native && HB.native.info) || {}; };
 
   /* ---------- buttons ---------- */
+  /* label and text may be given as {k: key}: then they follow the language */
+  var keyed = [];
+  M.relabelButtons = function () { keyed.forEach(function (x) { if (x.label) M.aria(x.b, t(x.label)); if (x.text) ui.text(x.b.label, t(x.text)); }); };
   M.btn = function (parent, cls, icon, label, fn, text) {
+    var lk = label && label.k, tk = text && text.k; if (lk) label = t(lk); if (tk) text = t(tk);
     var b = el('button', cls, parent); b.type = 'button';
     if (icon) ui.icon(icon, b);
     if (text !== undefined) b.label = el('span', 'lbl', b, text);
-    M.aria(b, label);
+    M.aria(b, label); if (lk || tk) keyed.push({ b: b, label: lk, text: tk });
     if (fn) b.addEventListener('click', function (e) { e.stopPropagation(); fn(e); });
     return b;
   };
@@ -38,19 +42,41 @@
   };
   M.fav = function (ch) { var on = HB.store.toggleFavorite(ch.id); M.haptic(); M.toast(t(on ? 'favAdded' : 'favRemoved'), on ? 'heart' : 'heartline'); return on; };
 
+  /* After a long press the finger is still down, and what has just appeared lies under it: the click that follows its
+     release belongs to nobody. Also notices a screen reader: its clicks come without any pointer or key. */
+  var down = false, hold = 0, lastInput = 0;
+  M.guard = function () { if (down) hold = Infinity; };
+  document.addEventListener('pointerdown', function () { down = true; hold = 0; lastInput = Date.now(); }, true);
+  ['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(function (n) { document.addEventListener(n, function (e) { if (n.charAt(0) === 't' && e.touches.length) return; if (n === 'pointercancel' && hold === Infinity) return; down = false; lastInput = Date.now(); if (hold === Infinity) hold = Date.now() + 400; }, true); });
+  document.addEventListener('keydown', function () { lastInput = Date.now(); }, true);
+  document.addEventListener('click', function (e) {
+    if (hold && Date.now() < hold) { hold = 0; e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (e.isTrusted && Date.now() - lastInput > 1500) M.reader = true;
+  }, true);
+  /* Recycled nodes stand in the page in any order, a screen reader goes by that order: sort them when all is still. */
+  M.order = function (host, a) {
+    if (down) return false; a = a.filter(function (r) { return r.i >= 0; }).sort(function (x, y) { return x.i - y.i; });
+    var kids = [].slice.call(host.children), last = -1, bad = a.some(function (r) { var k = kids.indexOf(r.el), b = k < last; last = k; return b; }); if (!bad) return true;
+    /* the focused node stays where it is, or it would lose the focus */
+    var f = a.filter(function (r) { return r.el.contains(document.activeElement); })[0] || a[0], seen = false;
+    a.forEach(function (r) { if (r === f) seen = true; else if (seen) host.appendChild(r.el); else host.insertBefore(r.el, f.el); });
+    return true;
+  };
+
   /* Tap and long press on one element; a scroll cancels both. */
   M.press = function (host, find, tap, long) {
-    var tm = 0, x = 0, y = 0, fired = false;
+    var tm = 0, x = 0, y = 0, at = 0;
     function stop() { clearTimeout(tm); tm = 0; }
+    function fire(r) { at = Date.now(); M.guard(); long(r); }
     host.addEventListener('pointerdown', function (e) {
-      fired = false; stop(); if (e.button) return;
+      stop(); if (e.button) return;
       var r = find(e.target); if (!r) return; x = e.clientX; y = e.clientY;
-      tm = setTimeout(function () { tm = 0; fired = true; M.haptic(); long(r); }, 480);
+      tm = setTimeout(function () { tm = 0; M.haptic(); fire(r); }, 480);
     });
     host.addEventListener('pointermove', function (e) { if (tm && Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > 12) stop(); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { host.addEventListener(n, stop); });
-    host.addEventListener('contextmenu', function (e) { e.preventDefault(); var r = find(e.target); if (r && !fired) { stop(); fired = true; long(r); } });
-    host.addEventListener('click', function (e) { if (fired) { fired = false; e.preventDefault(); e.stopPropagation(); return; } var r = find(e.target); if (r) tap(r, e); }, true);
+    host.addEventListener('contextmenu', function (e) { e.preventDefault(); var r = find(e.target); if (r && Date.now() - at > 900) { stop(); fire(r); } });
+    host.addEventListener('click', function (e) { var r = find(e.target); if (r) tap(r, e); }, true);
   };
 
   /* ---------- toast ---------- */
@@ -63,6 +89,7 @@
   /* ---------- bottom sheet; the newest one gets Back ---------- */
   M.layers = [];
   M.sheet = function (o) {
+    clearTimeout(tt); ui.cls(M.toastEl, 'show', false);
     var wrap = el('div', 'sheet-wrap', M.layer), box = el('div', 'sheet' + (o.tall ? ' tall' : ''), wrap), grab = el('div', 'grab', box), s = { box: box }, before = document.activeElement;
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.tabIndex = -1; if (o.title) box.setAttribute('aria-label', o.title);
     if (o.title) { var h = el('div', 'sheet-h', box); if (o.ch) new ui.Tile(h).set(o.ch, 0); var hb = el('div', 'sheet-hb', h); el('div', 'sheet-t', hb, o.title); if (o.sub) el('div', 'sheet-s', hb, o.sub); }
@@ -91,7 +118,7 @@
     M.layers.push(s); void wrap.offsetWidth; ui.cls(wrap, 'show', true); box.focus({ preventScroll: true });
     return s;
   };
-  M.ask = function (o) { return M.sheet({ title: o.title, text: o.text, items: [{ t: o.ok, danger: o.danger, f: o.f }, { t: t('cancel') }] }); };
+  M.ask = function (o) { return M.sheet({ title: o.title, text: o.text, items: [{ t: t('cancel') }, { t: o.ok, danger: o.danger, f: o.f }] }); };
 
   /* Full description and the schedule of a channel. */
   M.guide = function (ch) {
@@ -125,7 +152,7 @@
   }
   M.List = List;
   var P = List.prototype;
-  P.set = function (items, keep) { this.items = items; this.host.style.height = items.length * M.rowH + 'px'; this.rows.forEach(function (r) { r.i = -1; }); if (!keep) this.top = null; this.draw(); this.thumbSync(false); };
+  P.set = function (items, keep) { this.items = items; ui.cls(this.host, 'big-list', items.length > 60); this.host.style.height = items.length * M.rowH + 'px'; this.rows.forEach(function (r) { r.i = -1; }); if (!keep) this.top = null; this.draw(); this.thumbSync(false); };
   P.offset = function () { return this.host.getBoundingClientRect().top - this.sc.getBoundingClientRect().top + this.sc.scrollTop; };
   P.draw = function () {
     var v = this, H = M.rowH, h = v.sc.clientHeight; if (!h || !v.host.offsetParent) return;
@@ -138,6 +165,7 @@
       if (r.i !== i) { r.i = r.el._i = i; r.el.style.transform = 'translate3d(0,' + i * H + 'px,0)'; if (r.off) { r.off = false; r.el.style.display = ''; } v.o.bind(r.refs, v.items[i], i, r.el); }
     }
     for (i = 0; i < ring; i++) { r = v.rows[i]; if ((r.i < from || r.i >= to) && !r.off) { r.off = true; r.i = -1; r.el._i = undefined; r.el.style.display = 'none'; } }
+    clearTimeout(v.ot); v.ot = setTimeout(function again() { if (!v.drag && !M.order(v.host, v.rows)) v.ot = setTimeout(again, 300); }, 260);
   };
   P.refresh = function () { var v = this; v.rows.forEach(function (r) { if (r.i >= 0 && v.items[r.i]) v.o.bind(r.refs, v.items[r.i], r.i, r.el); }); };
   /* pad: what covers the top of the box (sticky chips) */

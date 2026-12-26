@@ -5,14 +5,15 @@
   var F = M.full = { on: false, shown: false, at: 0 };
 
   F.build = function () {
-    var f = F.el = el('div', 'full', M.app); F.pad = el('div', 'f-pad', f); F.subs = el('div', 'f-subs', f);
-    F.wait = el('div', 'f-wait', f); F.wTile = new ui.Tile(F.wait, 'tile-xl'); F.wT = el('div', 'f-wt', F.wait); F.wP = el('div', 'f-wp', F.wait); F.wBar = el('div', 'load', F.wait); el('i', '', F.wBar);
+    var f = F.el = el('div', 'full', M.app); F.subs = el('div', 'f-subs', f);
+    F.wait = el('div', 'f-wait', f); F.wTile = new ui.Tile(F.wait, 'tile-xl'); F.wT = el('div', 'f-wt', F.wait); F.wP = el('div', 'f-wp', F.wait); F.wBar = el('div', 'load', F.wait); el('i', '', F.wBar); F.wait.setAttribute('role', 'status');
+    F.pad = el('div', 'f-pad', f); F.pad.setAttribute('role', 'button'); F.pad.tabIndex = 0;
     F.next = el('div', 'f-next', f); F.nIco = el('span', '', F.next); F.nT = el('span', 'f-nt', F.next);
     var c = F.ctl = el('div', 'f-ctl', f), top = el('div', 'f-top', c), mid = el('div', 'f-mid', c), bot = el('div', 'f-bot', c);
-    M.btn(top, 'ib big', 'back', t('collapse'), function () { F.set(false); }); var n = el('div', 'f-names', top); F.name = el('div', 'f-name', n); F.num = el('div', 'f-num', n);
-    F.heart = M.heart(top, 'big', function () { return F.seen(); }); F.more = M.btn(top, 'ib big', 'more', t('sound'), F.menu);
-    M.btn(mid, 'round', 'prev', t('prev'), function () { F.zap(-1); }); F.play = M.btn(mid, 'round rplay', 'pause', t('pause'), function () { if (V.state === 'error') V.start(); else V.togglePause(); F.state(); F.show(); }); ui.icon('play', F.play); M.btn(mid, 'round', 'next', t('nextCh'), function () { F.zap(1); });
-    var d = F.desc = M.btn(bot, 'f-desc', null, t('guide'), function () { M.guide(F.seen()); }); F.title = el('span', 'f-title', d); F.time = el('span', 'in-time', d); F.span = el('span', '', F.time); F.prog = el('span', 'prog', F.time); F.bar = el('i', '', F.prog); F.left = el('span', '', F.time); F.text = el('span', 'f-text', d);
+    M.btn(top, 'ib big', 'back', { k: 'collapse' }, function () { F.set(false); }); var n = el('div', 'f-names', top); F.name = el('div', 'f-name', n); F.num = el('div', 'f-num', n);
+    F.heart = M.heart(top, 'big', function () { return F.seen(); }); F.more = M.btn(top, 'ib big', 'more', { k: 'sound' }, F.menu);
+    M.btn(mid, 'round', 'prev', { k: 'prev' }, function () { F.zap(-1); }); F.play = M.btn(mid, 'round rplay', 'pause', t('pause'), function () { if (V.state === 'error') V.start(); else V.togglePause(); F.state(); F.show(); }); ui.icon('play', F.play); M.btn(mid, 'round', 'next', { k: 'nextCh' }, function () { F.zap(1); });
+    var d = F.desc = M.btn(bot, 'f-desc', null, '', function () { M.guide(F.seen()); }); F.title = el('span', 'f-title', d); F.time = el('span', 'in-time', d); F.span = el('span', '', F.time); F.prog = el('span', 'prog', F.time); F.bar = el('i', '', F.prog); F.left = el('span', '', F.time); F.text = el('span', 'f-text', d);
     F.strip = el('div', 'f-strip', bot); F.in = el('div', 'f-in', F.strip); F.cards = []; F.strip.setAttribute('aria-label', t('neighbours'));
     F.strip.addEventListener('scroll', function () { F.show(); if (!F.raf) F.raf = requestAnimationFrame(function () { F.raf = 0; F.draw(); }); }, { passive: true });
     F.gestures();
@@ -27,21 +28,25 @@
     M.call('immersive', on); M.shell.setAttribute('aria-hidden', on); V.paint(); V.place();
     if (!on) V.flash();
   };
-  F.show = function () { F.shown = true; ui.cls(F.el, 'show', true); clearTimeout(F.tm); F.tm = setTimeout(function () { if (!V.paused && !M.layers.length) F.hide(); }, 4500); };
-  F.hide = function () { F.shown = false; ui.cls(F.el, 'show', false); if (F.at !== V.ctx.index) { F.center(); F.paint(); } };
+  F.padLabel = function () { M.aria(F.pad, t(V.state === 'error' ? 'tryAgain' : F.shown ? 'hideCtl' : 'showCtl')); };
+  F.show = function () { F.shown = true; F.padLabel(); ui.cls(F.el, 'show', true); clearTimeout(F.tm); F.tm = setTimeout(function () { if (!V.paused && !M.layers.length && !M.reader && !M.info().reader && V.state !== 'error') F.hide(); }, 4500); };
+  F.hide = function () { F.shown = false; F.padLabel(); ui.cls(F.el, 'show', false); if (F.at !== V.ctx.index) { F.center(); F.paint(); } };
   F.zap = function (d) { V.step(d, true); F.center(true); F.show(); };
 
   F.paint = function () {
     if (!F.on) return; var ch = F.seen(), p = ui.now(ch), n = Date.now(); if (!ch) return;
-    ui.text(F.name, ch.name); ui.text(F.num, ch.num); F.heart.set(ch); ui.text(F.title, p ? p.title : t('noEpg')); ui.cls(F.time, 'gone', !p); ui.text(F.text, p ? p.desc || t('noDesc') : t('noGuide'));
+    var err = V.state === 'error' && F.at === V.ctx.index; F.strip.setAttribute('aria-label', t('neighbours')); ui.cls(F.desc, 'err', err); ui.text(F.name, ch.name); ui.text(F.num, ch.num); F.heart.set(ch); ui.text(F.title, p ? p.title : t('noEpg')); ui.cls(F.time, 'gone', !p); ui.text(F.text, p ? p.desc || t('noDesc') : t('noGuide'));
     if (p) { ui.text(F.span, HB.i18n.span(p)); ui.scaleX(F.bar, (n - p.start) / (p.stop - p.start)); ui.text(F.left, HB.i18n.left(p.stop - n)); }
+    M.aria(F.desc, M.say(ch, p));
+    /* the reason stays readable next to the controls */
+    if (err) { var et = t(V.info.ended ? 'ended' : 'errTitle'), er = M.streamError(V.info.code); ui.text(F.title, et); ui.cls(F.time, 'gone', true); ui.text(F.text, er); M.aria(F.desc, et + '. ' + er); }
     F.draw(true);
   };
   F.state = function () {
     if (!F.on) return; var err = V.state === 'error', a = V.info && V.info.attempt, wait = V.state !== 'playing';
     ui.cls(F.wait, 'show', wait); ui.cls(F.wait, 'soft', V.state === 'buffering'); F.wTile.set(V.ch, 0); ui.cls(F.wBar, 'show', !err);
     ui.text(F.wT, err ? t(V.info.ended ? 'ended' : 'errTitle') : a ? t('reconnect', { n: a }) : t(V.state === 'buffering' ? 'buffering' : 'loadingCh')); ui.text(F.wP, err ? M.streamError(V.info.code) : '');
-    ui.cls(F.play, 'paused', V.paused || err); M.aria(F.play, t(err ? 'tryAgain' : V.paused ? 'play' : 'pause')); if (err) { F.show(); clearTimeout(F.tm); }
+    ui.cls(F.play, 'paused', V.paused || err); M.aria(F.play, t(err ? 'tryAgain' : V.paused ? 'play' : 'pause')); F.padLabel(); if (err !== F.err) { F.err = err; F.paint(); } if (err) { F.show(); clearTimeout(F.tm); }
   };
   F.subtitle = function (s) { clearTimeout(F.st); ui.text(F.subs, String((s && s.text) || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '')); if (s && s.duration > 0) F.st = setTimeout(function () { ui.text(F.subs, ''); }, s.duration); };
 
@@ -55,7 +60,7 @@
     if (!F.on) return;
     while (F.cards.length < ring) (function () {
       var o = { el: el('button', 'f-card', F.in), i: -1 }; o.tile = new ui.Tile(o.el); var b = el('span', 'fc-b', o.el); o.name = el('span', 'fc-n', b); o.now = el('span', 'fc-p', b); o.prog = el('span', 'prog', o.el); o.bar = el('i', '', o.prog);
-      o.el.addEventListener('click', function () { if (o.i < 0) return; F.show(); if (o.i === V.ctx.index) return F.hide(); V.set(V.ctx.list, o.i, true); F.center(true); F.paint(); }); F.cards.push(o);
+      o.el.style.display = 'none'; o.el.addEventListener('click', function () { if (o.i < 0) return; F.show(); if (o.i === V.ctx.index) return F.hide(); V.set(V.ctx.list, o.i, true); F.center(true); F.paint(); }); F.cards.push(o);
     })();
     ring = F.cards.length; var at = Math.max(0, Math.min(l.length - 1, Math.round(x / STEP))), moved = at !== F.at; F.at = at;
     for (i = from; i < to; i++) {
@@ -66,6 +71,7 @@
       ui.cls(c.el, 'on', i === V.ctx.index); ui.cls(c.el, 'at', i === at);
     }
     F.cards.forEach(function (o) { if (o.i >= 0 && (o.i < from || o.i >= to)) { o.i = -1; o.el.style.display = 'none'; } });
+    clearTimeout(F.ot); F.ot = setTimeout(function () { M.order(F.in, F.cards); }, 300);
     if (moved) F.paint();
   };
 
@@ -73,7 +79,7 @@
   F.gestures = function () {
     var x0, y0, t0, ax = 0, d = 0;
     function reset() { F.next.style.transition = ''; F.next.style.transform = ''; ui.cls(F.next, 'show', false); ui.cls(F.next, 'ready', false); ax = 0; }
-    [F.pad, F.wait].forEach(function (h) { h.addEventListener('click', function () { if (V.state === 'error') return V.start(); if (F.shown) F.hide(); else { F.center(); F.paint(); F.show(); } }); });
+    [F.pad].forEach(function (h) { h.addEventListener('click', function () { if (V.state === 'error') return V.start(); if (F.shown) F.hide(); else { F.center(); F.paint(); F.show(); } }); });
     /* a swipe may begin on a button too; then the button is not pressed */
     F.el.addEventListener('click', function (e) { if (F.swiped && Date.now() - F.swiped < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
     [F.el].forEach(function (h) {

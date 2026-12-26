@@ -20,6 +20,6 @@ try:
             J("HB.m.add.show()"); shot('b-add', 200); J("HB.m.add.take('Сервер: http://tv.example.com:8080 Логин: ivan Пароль: x1')"); shot('c-login', 200); J("HB.m.add.choose('file')"); shot('d-file', 200); J("HB.m.add.hide()")
             J("HB.m.add.show(true)"); shot('e-welcome', 200); J("HB.m.add.hide()"); J("HB.m.video.full(true)"); shot('f-full', 600); J("HB.m.full.hide()"); shot('g-full-clean', 300)
             p.context.close()
-        run('p360', 360, 740, query='?safe=1'); run('p412', 412, 915); run('land', 915, 412); run('tab', 1280, 800); run('big', 360, 740, font=1.3); run('en', 412, 915, lang='en')
+        run('p360', 360, 740, query='?safe=1'); run('p412', 412, 915); run('land', 915, 412); run('tab', 1280, 800); run('big', 360, 740, font=1.3); run('bigland', 740, 360, font=1.3); run('bigtab', 1280, 800, font=1.3); run('en', 412, 915, lang='en')
         b.close(); print('errors', errs[:5])
 finally: srv.terminate()

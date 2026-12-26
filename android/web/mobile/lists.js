@@ -28,16 +28,16 @@
       { icon: f ? 'heart' : 'heartline', t: t(f ? 'favDel' : 'favAdd'), f: function () { M.fav(ch); } },
       { icon: 'clock', t: t('guide'), f: function () { M.guide(ch); } },
       inFav && i > 0 ? { icon: 'left', t: t('up'), f: function () { HB.store.moveFavorite(ch.id, -1, ids); } } : null,
-      inFav && i < list.length - 1 ? { icon: 'left', t: t('down'), f: function () { HB.store.moveFavorite(ch.id, 1, ids); } } : null,
+      inFav && i < list.length - 1 ? { icon: 'down', t: t('down'), f: function () { HB.store.moveFavorite(ch.id, 1, ids); } } : null,
       inFav && list.length > 1 ? { icon: 'grip', t: t('edit'), f: function () { L.setEdit(true); } } : null
     ] });
   }
-  ui.icons.left = ['s', 'M12 19V5M6 11l6-6 6 6'];
+  ui.icons.left = ['s', 'M12 19V5M6 11l6-6 6 6']; ui.icons.down = ['s', 'M12 5v14M6 13l6 6 6-6'];
 
   L.build = function () {
     var v = L.el = el('div', 'view list', M.main), sc = L.sc = el('div', 'scroll', v);
     L.head = el('div', 'sticky', sc);
-    var c = L.chipsBox = el('div', 'chips-row', L.head); L.all = M.btn(c, 'ib', 'grid', t('tabChannels'), L.chooser); L.chips = el('div', 'chips', c);
+    var c = L.chipsBox = el('div', 'chips-row', L.head); L.all = M.btn(c, 'ib', 'grid', { k: 'tabChannels' }, L.chooser); L.chips = el('div', 'chips', c);
     var f = L.favHead = el('div', 'fav-row', L.head); L.favT = el('h2', 'h2', f); L.editB = M.btn(f, 'tbtn', null, '', function () { L.setEdit(!L.edit); }, '');
     L.hint = el('div', 'edit-hint', L.head);
     L.empty = el('div', 'empty', sc); L.eIco = el('div', 'e-ico', L.empty); L.eT = el('div', 'e-t', L.empty); L.eP = el('div', 'e-p', L.empty);
@@ -47,15 +47,16 @@
     /* search */
     var s = L.sEl = el('div', 'view search', M.main), box = el('div', 'sbox', s), ss = L.ssc = el('div', 'scroll', s);
     ui.icon('search', box); L.q = el('input', 's-in', box); L.q.type = 'search'; L.q.setAttribute('enterkeyhint', 'search'); L.q.autocomplete = 'off'; L.q.spellcheck = false; L.q.setAttribute('autocapitalize', 'off');
-    L.qx = M.btn(box, 'ib gone', 'close', t('clearField'), function () { L.q.value = ''; L.run(); L.q.focus(); });
+    L.qx = M.btn(box, 'ib gone', 'close', { k: 'clearField' }, function () { L.q.value = ''; L.run(); L.q.focus(); });
     L.sHead = el('div', 'res-h', ss); L.sEmpty = el('div', 'empty', ss); ui.icon('search', el('div', 'e-ico', L.sEmpty)); L.sT = el('div', 'e-t', L.sEmpty); L.sP = el('div', 'e-p', L.sEmpty);
     L.res = new M.List(el('div', '', ss), { scroller: ss, create: create, bind: bind, tap: function (i) { L.q.blur(); choose(L.res.items, i); }, long: function (i) { L.q.blur(); menu(L.res.items, i); }, bubble: function (ch) { return ch ? ch.name : ''; } });
+    ss.addEventListener('scroll', function () { if (M.tab === 'search') L.sKeep = ss.scrollTop; }, { passive: true });
     L.q.addEventListener('input', function () { L.run(); }); L.q.addEventListener('keydown', function (e) { if (e.keyCode === 13) L.q.blur(); });
     ss.addEventListener('touchmove', function () { if (document.activeElement === L.q) L.q.blur(); }, { passive: true });
     HB.store.on('favorites', L.favChanged); HB.epg.on('update', L.tick);
   };
   L.words = function () {
-    ui.text(L.favT, t('fav')); L.q.placeholder = t('searchHint'); M.aria(L.q, t('searchHint')); M.aria(L.qx, t('clearField')); M.aria(L.all, t('playlists') === '' ? '' : t('tabChannels'));
+    ui.text(L.favT, t('fav')); L.q.placeholder = t('searchHint'); M.aria(L.q, t('searchHint')); 
     ui.text(L.editB.label, t(L.edit ? 'done' : 'edit')); ui.text(L.hint, t('editHint'));
   };
   L.tick = function () { L.list.refresh(); L.res.refresh(); V.paintInfo(); if (M.full.on) M.full.paint(); };
@@ -102,8 +103,9 @@
   };
   L.fresh = function () { L.pos = Object.create(null); L.shown = null; L.q.value = ''; L.setEdit(false); L.fillChips(); L.fill(); L.sc.scrollTop = 0; L.run(); };
   L.enter = function (tab) {
+    L.sTop = L.sKeep;
     if (L.tab !== tab && (tab === 'fav' || tab === 'channels')) { L.keep(); L.setEdit(false); L.tab = tab; ui.cls(L.chipsBox, 'gone', tab === 'fav'); ui.cls(L.favHead, 'gone', tab !== 'fav'); L.fill(); }
-    L.list.draw(); if (tab === 'search') { L.run(); }
+    L.list.draw(); if (tab === 'search') { if (L.q.value.trim()) L.res.draw(); else L.run(true); L.ssc.scrollTop = L.sTop || 0; L.res.draw(); }
   };
   L.favChanged = function () {
     if (L.quiet) return;
@@ -138,9 +140,9 @@
   };
 
   /* ---------- search ---------- */
-  L.run = function () {
+  L.run = function (keep) {
     var q = L.q.value.trim(), l = q ? HB.search.query(q, 300) : D.list('*recent'); ui.cls(L.qx, 'gone', !L.q.value);
-    L.res.set(l); L.ssc.scrollTop = 0; L.res.draw();
+    L.res.set(l); if (!keep) L.ssc.scrollTop = L.sTop = L.sKeep = 0; L.res.draw();
     ui.text(L.sHead, !l.length ? '' : q ? t('found', { n: l.length >= 300 ? '300+' : l.length }) : t('recentHere'));
     ui.cls(L.sEmpty, 'show', !l.length); ui.text(L.sT, t(q ? 'nothing' : 'emptySearch')); ui.text(L.sP, t(q ? 'nothingText' : 'startSearchText'));
   };
