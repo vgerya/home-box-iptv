@@ -36,6 +36,7 @@
     offline: ['s', 'M4 9.500a12 12 0 0 1 16 0M7 13a7.500 7.500 0 0 1 10 0M12 17.500v.1M4.500 4l15 16'],
     phone: ['s', 'M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15A1.500 1.500 0 0 1 16 21H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3zM11 18h2']
   };
+  ui.icons = ICONS;
   ui.icon = function (name, parent, cls) {
     var s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path'), d = ICONS[name];
     s.setAttribute('viewBox', '0 0 24 24');
