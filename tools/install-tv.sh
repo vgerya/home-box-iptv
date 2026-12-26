@@ -3,7 +3,7 @@
 #   bash install-tv.sh <TV address>            e.g. 192.168.1.20
 # Optional: PROFILE=<certificate profile>  WGT=<path to HomeBoxIPTV.wgt>  TIZEN_STUDIO=<folder>
 set -u
-TAG=tizen-v1.0.0
+REF=b320a947cc421510e24bce5639d4072bf82c1044  # the version that passed acceptance
 REPO=vgerya/home-box-iptv
 APP=HmBoxIPTV1.HomeBoxIPTV
 
@@ -26,7 +26,7 @@ if [ -n "${WGT:-}" ]; then
   [ -f "$WGT" ] || die "нет файла $WGT"
   cp "$WGT" "$WORK/HomeBoxIPTV.wgt"
 else
-  curl -fsSL "https://github.com/$REPO/archive/refs/tags/$TAG.tar.gz" -o "$WORK/src.tgz" || die "не удалось скачать приложение с GitHub"
+  curl -fsSL "https://github.com/$REPO/archive/$REF.tar.gz" -o "$WORK/src.tgz" || die "не удалось скачать приложение с GitHub"
   mkdir "$WORK/src" && tar xzf "$WORK/src.tgz" -C "$WORK/src" --strip-components 1 || die "архив повреждён"
   (cd "$WORK/src/app" && zip -q -9 -r -X "$WORK/HomeBoxIPTV.wgt" . -x 'service/phone.html' -x '.*' -x '*/.*') || die "не удалось собрать пакет"
 fi
