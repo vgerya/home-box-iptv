@@ -21,6 +21,8 @@
 
   M.go = function (tab, tapped) {
     if (tapped && tab === M.tab) { var sc = tab === 'search' ? M.lists.ssc : tab === 'playlists' ? M.setup.sc : M.lists.sc; if (sc.scrollTo) { try { sc.scrollTo({ top: 0, behavior: sc.scrollTop < 4000 ? 'smooth' : 'auto' }); } catch (e) { sc.scrollTop = 0; } } if (tab === 'search') M.lists.q.focus(); return; }
+    if (V.anim) V.anim();
+    if (M.tab === 'channels') V.home = V.ctx.list;
     if (M.tab === 'channels' || M.tab === 'fav') M.lists.keep();
     M.tab = tab; M.app.setAttribute('data-tab', tab); M.widen(true); TABS.forEach(function (x) { var on = x[0] === tab; ui.cls(M.tabs[x[0]], 'on', on); if (on) M.tabs[x[0]].setAttribute('aria-current', 'page'); else M.tabs[x[0]].removeAttribute('aria-current'); });
     M.lists.enter(tab); if (tab === 'playlists') M.setup.fill(); if (tab === 'search' && tapped && !M.lists.q.value) M.lists.q.focus(); V.rebase(); V.place();
@@ -31,7 +33,7 @@
      With nothing on, the list has the whole screen. */
   M.widen = function (quiet) {
     var on = !M.split && !!V.ch && V.state !== 'idle' && (M.tab === 'search' || M.tab === 'fav') && !(M.typing && M.cramped), k = on + '|' + !!M.typing;
-    if (k === M.wideKey) return; M.wideKey = k; M.wide = on; ui.cls(M.app, 'wide', on); V.layout(); if (quiet) return;
+    if (k === M.wideKey) return; M.wideKey = k; M.wide = on; ui.cls(M.app, 'wide', on); if (on) ui.cls(V.cap, 'show', false); V.layout(); if (quiet) return;
     [M.lists.list, M.lists.res].forEach(function (l) { if (l) l.draw(); }); V.place();
   };
   var tall = 0, lastW = 0;
@@ -51,6 +53,7 @@
     var phone = land && h < 560; if (phone && !M.wasPhone && V.ch && V.state !== 'idle' && !M.addOpen() && !field) M.full.set(true, true); else if (!phone && M.wasPhone && M.full.on && !typing) M.full.set(false);
     M.wasPhone = typing ? side : phone;
     V.layout(); V.paintInfo(); if (M.lists.list) { var L = M.lists.list, R = M.lists.res; [L, R].forEach(function (x) { x.host.style.setProperty('--row', M.rowH + 'px'); x.host.style.height = x.items.length * M.rowH + 'px'; x.rows.forEach(function (r) { r.i = -1; }); x.draw(); }); }
+    if (M.wide && V.follow) { V.follow = false; M.marks(true); }   /* zapped on its side: find the marked row again */
     if (M.full.on) { M.full.center(); M.full.paint(); } V.place(0);
     if (typing) M.reveal();
   };

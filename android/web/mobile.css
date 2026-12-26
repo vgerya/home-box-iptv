@@ -102,7 +102,8 @@ body.keys button:focus,body.keys .row:focus,body.keys .pcard:focus{outline:3px s
 .wide.typing .track{top:calc(var(--st) + 8px)}
 .wide.typing .pcard{border-radius:12px;padding:0 8px}.wide.typing .pcard:not(.mid),.wide.typing .expand,.wide.typing .wprog,.wide.typing .wbar .ib,.wide.typing .pc-sub{display:none}
 .wide.typing .wbar{position:absolute;left:176px;right:0;top:var(--st);bottom:0;min-height:0;background:none}
-.wide.typing .wb-n,.wide.typing .wb-p{white-space:normal;max-height:2.7em}.wide.typing .wb-n{font-size:1rem}
+.wide.typing .wb-n{flex:none;white-space:normal;max-height:2.6em;line-height:1.3;font-size:1rem}
+.wide.typing .pcard .tile{display:none}.wide.typing .pc-msg{flex:none;margin:0;font-size:.88rem}.wide.typing .load{flex:none}
 
 /* ---- description ---- */
 .info{padding:0 16px 10px;touch-action:pan-y;background:var(--room)}

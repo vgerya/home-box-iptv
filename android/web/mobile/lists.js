@@ -129,7 +129,7 @@
       g.tm = setInterval(function () { var s = L.sc.getBoundingClientRect(), z = 70, d = g.last < s.top + z + L.head.offsetHeight ? -9 : g.last > s.bottom - z ? 9 : 0; if (d) { L.sc.scrollTop += d; move(g.last); } }, 16);
     });
     function move(y) {
-      g.last = y; g.el.style.transform = 'translate3d(0,' + (y - g.y) + 'px,0)';
+      g.last = y; g.el.style.transform = 'translate3d(0,' + Math.max(y - g.y, L.sc.getBoundingClientRect().top - g.y + g.off) + 'px,0)';
       var i = Math.max(0, Math.min(v.items.length - 1, Math.floor((y - L.sc.getBoundingClientRect().top + L.sc.scrollTop - v.offset()) / M.rowH)));
       if (i === g.at) return; v.items.splice(i, 0, v.items.splice(g.at, 1)[0]); g.at = i; v.rows.forEach(function (r) { r.i = -1; }); v.draw(); M.haptic();
     }

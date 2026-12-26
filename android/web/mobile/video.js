@@ -68,6 +68,9 @@
   V.rebase = function () {
     var l = M.lists.shownList(); if (!l || !V.ch) return; var a = l.items, i = a.indexOf(V.ch);
     if (i >= 0) V.ctx = { list: a, index: i }; else if (M.tab !== 'channels') V.ctx = { list: [V.ch].concat(a), index: 0 };
+    else {   /* back on Channels: the list it was playing from, not the favourites or results */
+      var h = V.home && V.home.indexOf(V.ch) >= 0 ? V.home : D.list('*all'), k = h.indexOf(V.ch); if (k >= 0) V.ctx = { list: h, index: k };
+    }
     if (!V.moving) V.paint(); V.paintInfo();
   };
 
@@ -94,7 +97,7 @@
     if (V.ctx.list.length < 2) return;
     var go = function () {
       var n = V.ctx.list.length, i = (((V.ctx.index + d) % n) + n) % n;
-      V.ctx.index = i; V.ch = V.ctx.list[i]; V.halt(); V.state = 'loading'; if (M.tab !== 'channels') V.rebase(); V.paint(); V.paintInfo(); M.marks(true); if (M.full.on) M.full.paint();
+      V.ctx.index = i; V.ch = V.ctx.list[i]; V.halt(); V.state = 'loading'; if (M.tab !== 'channels') V.rebase(); if (!M.wide) V.follow = true; V.paint(); V.paintInfo(); M.marks(true); if (M.full.on) M.full.paint();
       clearTimeout(V.tm); V.tm = setTimeout(V.start, 350); clearTimeout(V.sv); V.sv = setTimeout(V.save, 1000); V.flash();
     };
     if (slid || !V.stageOn()) return go();
