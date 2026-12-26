@@ -191,6 +191,7 @@
       if ((++n & 63) === 0 && now() - started > slice) {
         if (opts.onProgress) { try { opts.onProgress(pos / len, channels.length); } catch (e) { /* ui */ } }
         await pause();
+        if (opts.signal && opts.signal.cancelled) throw err('CANCELLED');
         started = now();
       }
       nl = text.indexOf(bareCr ? '\r' : '\n', pos);

@@ -62,7 +62,7 @@ function fakeXHR(routes) {
   return class {
     open(m, url) { this.url = url; if (/^bad:/.test(url)) throw new Error('syntax'); }
     getResponseHeader() { return this.r.type || ''; }
-    abort() { this.aborted = true; }
+    abort() { this.aborted = true; if (this.r) this.r.aborted = true; }
     send() {
       let r = routes[this.url];
       if (typeof r === 'function') r = r();

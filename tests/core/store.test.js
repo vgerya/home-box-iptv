@@ -171,6 +171,83 @@ test('windows-1251 lists and the service fallback', async () => {
   e.HB.link.fetchText = async () => { throw Object.assign(new Error(), { code: 'HTTP_403' }); };
   await code(e.S.addPlaylist(url('http://cors2/')), 'HTTP_403');
 });
+test('moving a favourite steps over the hidden ones', () => {
+  const e = boot(), S = e.S;
+  ['a', 'x', 'y', 'b', 'z', 'c'].forEach((i) => S.toggleFavorite(i));
+  const vis = () => S.favorites().filter((i) => 'abc'.includes(i)).join('');
+  assert.equal(S.moveFavorite('b', -1, ['a', 'b', 'c']), true); assert.equal(vis(), 'bac');
+  assert.equal(S.moveFavorite('b', 1, ['b', 'a', 'c']), true); assert.equal(vis(), 'abc');
+  assert.equal(S.moveFavorite('b', 1, ['a', 'b', 'c']), true); assert.equal(vis(), 'acb');
+  assert.equal(S.moveFavorite('b', 1, ['a', 'c', 'b']), false);
+  assert.equal(S.moveFavorite('a', -1, ['a', 'c', 'b']), false);
+  assert.equal(S.favorites().length, 6);
+});
+test('cancel: during download, parse and saving; nothing is saved or switched', async () => {
+  const hang = { hang: true }, routes = { 'http://slow/': hang, 'http://big/': { body: H.bigList(20000) }, 'http://p/': { body: L('t', ['A']) } };
+  const e = boot({ routes });
+  let s = { cancelled: false };
+  let p = code(e.S.addPlaylist(Object.assign(url('http://slow/'), { signal: s })), 'CANCELLED');
+  await H.tick(10); s.cancelled = true; await p;
+  await H.tick(60); assert.equal(hang.aborted, true, 'request aborted');
+  await code(e.S.addPlaylist(Object.assign(url('http://p/'), { signal: { cancelled: true } })), 'CANCELLED');
+  s = { cancelled: false };
+  const steps = [];
+  await code(e.S.addPlaylist(Object.assign(url('http://big/'), { signal: s, onProgress: (x) => { steps.push(x.stage); if (x.stage === 'parse') s.cancelled = true; } })), 'CANCELLED');
+  assert.equal(steps.filter((x) => x === 'parse').length, 1, 'parse stops at the next slice');
+  const put = e.idb.data.set;
+  s = { cancelled: false };
+  e.idb.data.set = function (k, v) { s.cancelled = true; return put.call(this, k, v); };
+  await code(e.S.addPlaylist({ source: { type: 'text' }, text: H.bigList(3000), signal: s }), 'CANCELLED');
+  delete e.idb.data.set;
+  await H.tick(80);
+  assert.deepEqual([e.S.playlists().length, e.S.activeId, e.idb.data.size], [0, null, 0]);
+  const a = await e.S.addPlaylist(url('http://p/')), before = JSON.stringify(e.S.playlists());
+  routes['http://p/'] = { hang: true };
+  s = { cancelled: false };
+  p = code(e.S.refresh(a.id, null, { signal: s }), 'CANCELLED');
+  const p2 = code(e.S.addPlaylist({ name: 'Other', source: { type: 'url', url: 'http://p/' }, signal: s }), 'CANCELLED');
+  await H.tick(10); s.cancelled = true; await p; await p2;
+  assert.equal(JSON.stringify(e.S.playlists()), before);
+  assert.equal((await e.S.setActive(a.id)).channels.length, 1);
+  routes['http://p/'] = { body: L('t', ['A', 'B']) };
+  assert.equal((await e.S.refresh(a.id)).count, 2, 'works again at once');
+});
+test('one address added twice at the same time: one download, one playlist; cancel by one keeps the other', async () => {
+  let n = 0;
+  const e = boot({ routes: { 'http://p/': () => { n++; return { body: L('t', ['A']) }; }, 'http://q/': { body: H.bigList(5000) } } });
+  const r = await Promise.all([e.S.addPlaylist(url('http://p/')), e.S.addPlaylist({ name: 'Two', source: { type: 'url', url: 'http://p/' } })]);
+  assert.deepEqual([n, r[0].id === r[1].id, e.S.playlists().map((p) => p.name)], [1, true, ['Two']]);
+  const s = { cancelled: false };
+  const a = code(e.S.addPlaylist(Object.assign(url('http://q/'), { signal: s })), 'CANCELLED'), b = e.S.addPlaylist(url('http://q/'));
+  s.cancelled = true; await a;
+  assert.equal((await b).count, 5000);
+  assert.equal(e.S.playlists().length, 2);
+});
+test('addresses with a login go through the service', async () => {
+  const asked = [], u = 'http://user:pa%40ss@h/list.m3u', link = { available: true, fetchText: async (x) => { asked.push(x); return Buffer.from(L('t', ['A'])); } };
+  const routes = { [u]: { status: 401 }, 'http://h/a@b.m3u': { body: L('t', ['B']) }, 'http://401/': { status: 401 } };
+  const e = boot({ routes, link });
+  assert.equal((await e.S.addPlaylist(url(u))).count, 1);
+  assert.deepEqual(asked, [u]);
+  await e.S.addPlaylist(url('http://h/a@b.m3u'));
+  await code(e.S.addPlaylist(url('http://401/')), 'HTTP_401');
+  assert.equal(asked.length, 1, 'no detour without a login');
+  link.fetchText = async () => { throw Object.assign(new Error(), { code: 'HTTP_401' }); };
+  await code(e.S.refresh(e.S.playlists()[0].id), 'HTTP_401');
+  await code(boot({ routes }).S.addPlaylist(url(u)), 'HTTP_401');
+});
+test('a gzip file is unpacked by the service', async () => {
+  const gz = require('node:zlib').gzipSync(L('t', ['A', 'B'])), routes = { 'http://p/l.m3u.gz': { body: gz } };
+  const link = { available: true, fetchText: async () => Buffer.from(L('t', ['A', 'B'])) };
+  assert.equal((await boot({ routes, link }).S.addPlaylist(url('http://p/l.m3u.gz'))).count, 2);
+  await code(boot({ routes }).S.addPlaylist(url('http://p/l.m3u.gz')), 'NOT_M3U');
+});
+test('a playlist from a file cannot be refreshed', async () => {
+  const e = boot(), p = await e.S.addPlaylist({ name: 'f', source: { type: 'text' }, text: L('t', ['A']) });
+  await code(e.S.refresh(p.id), 'NO_SOURCE');
+  await code(e.S.refresh('nope'), 'NOT_FOUND');
+  assert.equal((await e.S.setActive(p.id)).channels.length, 1);
+});
 test('recent is unique and at most 30', () => {
   const e = boot();
   for (let i = 0; i < 40; i++) e.S.pushRecent('c' + i);

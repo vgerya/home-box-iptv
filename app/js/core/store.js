@@ -104,7 +104,7 @@
 
   /* ---------- playlists ---------- */
   var META = 'hb.playlists', ACTIVE = 'hb.active', FAV = 'hb.favorites', REC = 'hb.recent', SET = 'hb.settings';
-  var metas = [], active = null, loaded = null, activeGen = 0, busy = {}, writing = {}, ready = null;
+  var metas = [], active = null, loaded = null, activeGen = 0, writing = {}, ready = null;
 
   function pub(m) {
     return {
@@ -153,8 +153,10 @@
     }).catch(noop);
   }
 
+  function check(signal) { if (signal && signal.cancelled) throw err('CANCELLED'); }
+
   /* rows are arrays, group names and headers are kept once per chunk */
-  async function pack(channels) {
+  async function pack(channels, signal) {
     var chunks = [], i, j, c, g, groups, idx, rows;
     for (i = 0; i < channels.length; i += CHUNK) {
       groups = []; idx = new Map(); rows = [];
@@ -166,6 +168,7 @@
       }
       chunks.push(JSON.stringify({ g: groups, r: rows }));
       await pause();
+      check(signal);
     }
     return chunks;
   }
@@ -205,22 +208,22 @@
 
   /* ---------- download ---------- */
   /* in pieces: 5 MB in one go would freeze the picture on a TV */
-  async function decodeAs(label, u8, seen) {
+  async function decodeAs(label, u8, seen, signal) {
     var d = new TextDecoder(label), out = '', part, i, step = 262144, t = Date.now();
     for (i = 0; i < u8.length; i += step) {
       part = d.decode(u8.subarray(i, i + step), { stream: true });
       if (seen && !seen.bad && part.indexOf('\ufffd') !== -1) seen.bad = true;
       out += part;
-      if (Date.now() - t > 8) { await pause(); t = Date.now(); }
+      if (Date.now() - t > 8) { await pause(); check(signal); t = Date.now(); }
     }
     return out + d.decode();
   }
 
-  async function decodeBytes(buf) {
+  async function decodeBytes(buf, signal) {
     var u8 = new Uint8Array(buf);
     if (u8[0] === 0xff && u8[1] === 0xfe) return decodeAs('utf-16le', u8);
     if (u8[0] === 0xfe && u8[1] === 0xff) return decodeAs('utf-16be', u8);
-    var seen = {}, text = await decodeAs('utf-8', u8, seen), bad = 0, good = 0, i, c, end = Math.min(text.length, 400000);
+    var seen = {}, text = await decodeAs('utf-8', u8, seen, signal), bad = 0, good = 0, i, c, end = Math.min(text.length, 400000);
     if (!seen.bad) return text;
     for (i = 0; i < end; i++) {
       c = text.charCodeAt(i);
@@ -231,13 +234,13 @@
     return text;
   }
 
-  function xhrBytes(url, onProgress) {
+  function xhrBytes(url, onProgress, signal) {
     return new Promise(function (res, rej) {
-      var x = new root.XMLHttpRequest(), idle, total, over = false;
+      var x = new root.XMLHttpRequest(), idle, total, poll, over = false;
       function finish(e, v) {
         if (over) return;
         over = true;
-        clearTimeout(idle); clearTimeout(total);
+        clearTimeout(idle); clearTimeout(total); clearInterval(poll);
         if (e) { try { x.abort(); } catch (e2) { /* done */ } rej(e); } else res(v);
       }
       function alive() {
@@ -245,6 +248,7 @@
         idle = setTimeout(function () { finish(err('TIMEOUT')); }, IDLE_MS);
       }
       total = setTimeout(function () { finish(err('TIMEOUT')); }, TOTAL_MS);
+      if (signal) poll = setInterval(function () { if (signal.cancelled) finish(err('CANCELLED')); }, 50);
       alive();
       try {
         x.open('GET', url, true);
@@ -275,13 +279,40 @@
     });
   }
 
-  function download(url, onProgress) {
-    return xhrBytes(url, onProgress).catch(function (e) {
-      /* CORS or TLS trouble in the web engine: the service on the TV can still fetch it */
-      var l = HB.link;
-      if (e.code !== 'NET' || !l || !l.available || typeof l.fetchText !== 'function') throw e;
-      return Promise.resolve(l.fetchText(url)).catch(function (e2) { throw e2 && e2.code && e2.code !== 'NO_LINK' ? e2 : e; });
-    }).then(function (r) { return typeof r === 'string' ? r : decodeBytes(r); });
+  /* The service on the TV downloads what the web engine cannot. null = there is no service now. */
+  function viaLink(url) {
+    var l = HB.link;
+    if (!l || !l.available || typeof l.fetchText !== 'function') return Promise.resolve(null);
+    return Promise.resolve(l.fetchText(url)).catch(function (e) {
+      if (e && e.code === 'NO_LINK') return null;
+      throw e && e.code ? e : err('NET');
+    });
+  }
+
+  async function download(url, onProgress, signal) {
+    /* the web engine drops user:pass@ from the address, the service keeps it */
+    var login = /^https?:\/\/[^/?#]*@/i.test(url), data = login ? await viaLink(url) : null, u8, other;
+    check(signal);
+    if (data === null) {
+      try { data = await xhrBytes(url, onProgress, signal); } catch (e) {
+        /* CORS or TLS trouble; or the service has started only now */
+        if (e.code !== 'NET' && !(login && e.code === 'HTTP_401')) throw e;
+        data = await viaLink(url);
+        if (data === null) throw e;
+      }
+      check(signal);
+      if (typeof data !== 'string') {
+        u8 = new Uint8Array(data);
+        /* a .gz file: only the service can unpack it */
+        if (u8[0] === 0x1f && u8[1] === 0x8b) {
+          other = await viaLink(url);
+          check(signal);
+          if (other === null) throw err('NOT_M3U');
+          data = other;
+        }
+      }
+    }
+    return typeof data === 'string' ? data : decodeBytes(data, signal);
   }
 
   function cleanUrl(u) {
@@ -295,23 +326,59 @@
     return m ? m[1].replace(/^www\./, '') : 'IPTV';
   }
 
-  async function obtain(source, text, onProgress) {
-    if (source.type === 'url' && text == null) text = await download(source.url, onProgress);
-    return HB.m3u.parse(text, {
+  async function obtain(source, text, onProgress, signal) {
+    check(signal);
+    if (source.type === 'url' && text == null) text = await download(source.url, onProgress, signal);
+    var res = await HB.m3u.parse(text, {
+      signal: signal,
       onProgress: onProgress && function (p, n) { onProgress({ stage: 'parse', progress: p, count: n }); }
     });
+    check(signal);
+    return res;
   }
 
-  /* new version is written completely before the old one is dropped */
-  async function save(m, res) {
+  /* New version is written completely before the old one is dropped.
+     No await may stand between the end of save() and commit(): that is the last moment to cancel. */
+  async function save(m, res, signal) {
     var ver = Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
     var pre = prefixOf(m.id, ver), chunks, kept;
     writing[pre] = 1;
     try {
-      chunks = await pack(res.channels);
+      chunks = await pack(res.channels, signal);
       kept = await kv.write(pre, chunks);
     } finally { delete writing[pre]; }
-    return { ver: ver, kept: kept, count: res.channels.length };
+    return { ver: ver, kept: kept, count: res.channels.length, pre: pre };
+  }
+
+  /* ---------- shared work ----------
+     Two requests for one address do the work once. A caller that cancels leaves at once;
+     the work itself stops when nobody waits for it any more. */
+  var jobs = {};
+  function share(key, signal, onProgress, start) {
+    var j = jobs[key], me = { signal: signal, onProgress: onProgress };
+    function gone(w) { return !!(w.signal && w.signal.cancelled); }
+    if (!j || j.signal.cancelled) {
+      j = jobs[key] = { waiters: [me], stopped: false };
+      j.signal = {};
+      Object.defineProperty(j.signal, 'cancelled', {
+        get: (function (job) { return function () { return job.stopped = job.stopped || job.waiters.every(gone); }; })(j)
+      });
+      j.promise = start(j.signal, (function (job) {
+        return function (p) {
+          job.waiters.forEach(function (w) { if (w.onProgress && !gone(w)) { try { w.onProgress(p); } catch (e) { /* ui */ } } });
+        };
+      })(j));
+      (function (job) {
+        function free() { if (jobs[key] === job) delete jobs[key]; }
+        job.promise.then(free, free);
+      })(j);
+    } else j.waiters.push(me);
+    if (!signal) return j.promise;
+    return new Promise(function (res, rej) {
+      var poll = setInterval(function () { if (gone(me)) { clearInterval(poll); rej(err('CANCELLED')); } }, 50);
+      j.promise.then(function (v) { clearInterval(poll); res(v); },
+        function (e) { clearInterval(poll); rej(gone(me) ? err('CANCELLED') : e); });
+    });
   }
 
   function commit(m, saved, res) {
@@ -329,18 +396,34 @@
   async function addPlaylist(o) {
     await init();
     o = o || {};
+    check(o.signal);
     var source = o.source || (o.url ? { type: 'url', url: o.url } : { type: 'text' });
     var url = source.type === 'url' ? cleanUrl(source.url) : '';
     if (source.type === 'url' && !url) throw err('EMPTY');
+    if (!url) return doAdd(o, '', o.onProgress, o.signal);
     /* the same address again: update that playlist, do not make a twin */
-    var twin = url && metas.filter(function (m) { return m.source.url === url; })[0];
-    if (twin) {
-      if (o.name && String(o.name).trim()) twin.name = String(o.name).trim().slice(0, 80);
-      if (o.epgUrl) { twin.epgUrl = cleanUrl(o.epgUrl); twin.epgFixed = true; }
+    var twin = metas.filter(function (m) { return m.source.url === url; })[0], key = 'add ' + url;
+    var joined = !!twin || !!(jobs[key] && !jobs[key].signal.cancelled), p;
+    if (twin) p = await refresh(twin.id, o.onProgress, { signal: o.signal });
+    else p = await share(key, o.signal, o.onProgress, function (signal, progress) { return doAdd(o, url, progress, signal); });
+    return joined ? describe(p, o) : p;
+  }
+
+  /* the later request's own name and guide address apply only once its download has worked */
+  function describe(p, o) {
+    var m = find(p.id), name = String(o.name || '').trim().slice(0, 80), epg = o.epgUrl ? cleanUrl(o.epgUrl) : '';
+    if (!m) throw err('NOT_FOUND');
+    if ((name && name !== m.name) || (epg && epg !== m.epgUrl)) {
+      if (name) m.name = name;
+      if (epg) { m.epgUrl = epg; m.epgFixed = true; }
       saveMetas();
-      return refresh(twin.id, o.onProgress);
+      emit('playlists', { id: m.id, type: 'rename' });
     }
-    var res = await obtain({ type: source.type, url: url }, o.text, o.onProgress);
+    return pub(m);
+  }
+
+  async function doAdd(o, url, onProgress, signal) {
+    var res = await obtain({ type: url ? 'url' : 'text', url: url }, o.text, onProgress, signal);
     var m = {
       id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36),
       name: String(o.name || '').trim().slice(0, 80) || nameFor(url),
@@ -348,7 +431,8 @@
       epgUrl: o.epgUrl ? cleanUrl(o.epgUrl) : '', epgFixed: !!o.epgUrl,
       addedAt: Date.now(), updatedAt: Date.now(), count: 0, ver: ''
     };
-    var saved = await save(m, res);
+    var saved = await save(m, res, signal);
+    if (signal && signal.cancelled) { kv.erase(saved.pre); throw err('CANCELLED'); }
     metas.push(m);
     commit(m, saved, res);
     if (!active) { active = m.id; lsSet(ACTIVE, active); }
@@ -356,25 +440,20 @@
     return pub(m);
   }
 
-  function refresh(id, onProgress) {
-    if (busy[id]) return busy[id];
-    var p = doRefresh(id, onProgress);
-    busy[id] = p;
-    function free() { delete busy[id]; }
-    p.then(free, free);
-    return p;
+  function refresh(id, onProgress, opts) {
+    return share('refresh ' + id, opts && opts.signal, onProgress, function (signal, progress) { return doRefresh(id, progress, signal); });
   }
 
-  async function doRefresh(id, onProgress) {
+  async function doRefresh(id, onProgress, signal) {
     await init();
     var m = find(id);
     if (!m) throw err('NOT_FOUND');
-    if (m.source.type !== 'url') return pub(m);
-    var res = await obtain(m.source, null, onProgress);
+    if (m.source.type !== 'url') throw err('NO_SOURCE');
+    var res = await obtain(m.source, null, onProgress, signal);
     if (!find(id)) throw err('NOT_FOUND');
     var old = favorites().length || recent().length ? await readChannels(m) : null;
-    var saved = await save(m, res);
-    if (!find(id)) { kv.erase(prefixOf(id, saved.ver)); throw err('NOT_FOUND'); }
+    var saved = await save(m, res, signal);
+    if (!find(id) || signal.cancelled) { kv.erase(saved.pre); throw err(find(id) ? 'CANCELLED' : 'NOT_FOUND'); }
     commit(m, saved, res);
     if (old) carryOver(old, res.channels);
     emit('playlists', { id: id, type: 'refresh' });
@@ -476,10 +555,14 @@
     emit('favorites', l.slice());
     return i === -1;
   }
-  /* dir: -1 up, 1 down */
-  function moveFavorite(id, dir) {
-    var l = favorites(), i = l.indexOf(id), j = i + (dir < 0 || dir === 'up' ? -1 : 1);
-    if (i === -1 || j < 0 || j >= l.length) return false;
+  /* dir: -1 up, 1 down. visibleIds: the favourites on the screen; the others (from another playlist)
+     may stand between them and are stepped over. */
+  function moveFavorite(id, dir, visibleIds) {
+    var l = favorites(), i = l.indexOf(id), step = dir < 0 || dir === 'up' ? -1 : 1, j = i + step;
+    var seen = visibleIds ? new Set(visibleIds) : null;
+    if (i === -1) return false;
+    while (seen && j >= 0 && j < l.length && !seen.has(l[j])) j += step;
+    if (j < 0 || j >= l.length) return false;
     l.splice(i, 1);
     l.splice(j, 0, id);
     lsSet(FAV, l);
