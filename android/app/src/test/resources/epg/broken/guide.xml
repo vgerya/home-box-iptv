@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd">
+<tv generator-info-name="x>y">
+<channel id="a"><display-name>A</display-name></channel><channel id="q"/><programme start="20260115212000 +0300" stop="20260115222000 +0300" channel="a"><title>Не закрыт<programme start="20260115222000 +0300" stop="20260115232000 +0300" channel="a"><title lang="ru">Хорошая</title></programme>
+<programme channel="a"/><!-- <programme start="20260115232000 +0300" stop="20260116002000 +0300" channel="a"><title lang="ru">В комментарии</title></programme>
+ --><programme start="bad" channel="a"><title>Без времени</title></programme><programme start='20260116002000 +0300' channel='a'><title>Без конца & с <b>тегом</b> &unknown; &#0;&#xD800;</title><desc/></programme><programme start="20260116022000 +0300" stop="20260116032000 +0300" channel="a"><title lang="ru">После</title></programme>
+<programme start="20260116022000 +0300" stop="20260116032000 +0300" channel="a"><title lang="ru">Повтор</title></programme>
+<programme start="20260116025000 +0300" stop="20260116042000 +0300" channel="a"><title lang="ru">Внахлёст</title></programme>
+<programme start="20260116052000 +0300" stop="20260116062000 +0300" channel="a"><title lang="ru"></title></programme>
+<programme start="20260116072000 +0300" stop="20260116062000 +0300" channel="a"><title lang="ru">Наоборот</title></programme>
+<programme start="20260116015000 +0300" stop="20260116021400 +0300" channel="a"><title lang="ru">Раньше</title></programme>
+<programme start="20260115210000" channel="a"><title>Без зоны</title></programme><programme start="202601152230 +03:00" channel="a"><title>Без секунд</title></programme><programme start="2026

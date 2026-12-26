@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd">
+<tv generator-info-name="x>y">
+<channel id="п1"><display-name>Звёздный</display-name></channel><programme start="20260115212000 +0300" stop="20260115222000 +0300" channel="п1"><title lang="ru">Ёлка и ёж</title><desc>Привет</desc></programme>
+<programme start="20260115212000 +0300" stop="20260115222000 +0300" channel="Perviy.ru"><title lang="ru">Кино</title></programme>
+</tv>
