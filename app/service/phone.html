@@ -53,7 +53,9 @@ header{display:flex;align-items:center;justify-content:space-between;height:44px
 .main:active{transform:scale(.985)}
 .main:disabled{background:var(--raised);color:var(--muted)}
 .more{display:block;width:100%;min-height:48px;margin:0 0 6px;text-align:left;color:var(--muted);font-size:16px}
-.more b{font-weight:400;border-bottom:1px solid var(--line);padding-bottom:2px}
+.more b{font-weight:400}
+.more b:after{content:"";display:inline-block;width:8px;height:8px;margin:0 4px 3px 12px;border:solid var(--lamp);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
+.more[aria-expanded=true] b:after{transform:translateY(4px) rotate(225deg)}
 .file{display:flex;flex-direction:column;justify-content:center;min-height:128px;margin-bottom:14px;padding:18px;border-radius:14px;border:2px dashed var(--line);background:var(--panel);text-align:center;position:relative;overflow-wrap:anywhere}
 .file input{position:absolute;top:0;left:0;width:100%;height:100%;opacity:0}
 .file strong{font-size:18px}
@@ -73,6 +75,22 @@ h2{font-size:20px;margin:38px 0 4px;letter-spacing:-.01em}
 .gate h1{font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:48px 0 12px}
 .gate p{margin:0 0 26px;color:var(--muted)}
 .gate input{text-align:center;font-size:32px;letter-spacing:.24em;padding-left:.24em;height:76px;font-weight:600;font-variant-numeric:tabular-nums}
+/* short phones: the send button stays in sight */
+@media (max-height:720px){
+.page{padding-top:calc(4px + env(safe-area-inset-top))}
+.tv{margin:2px 0 24px}
+.screen{min-height:96px;padding:12px 16px 14px}
+.big{font-size:21px}.tv.done .big{font-size:28px}
+.small{margin-top:4px;font-size:15px;line-height:1.35}
+.tabs{margin-bottom:10px}.tabs button{height:42px}
+.field{margin-bottom:8px}.field span{margin-bottom:3px;font-size:14px}
+.field input{min-height:46px;padding:9px 14px}.field textarea{height:92px;padding:10px 14px}
+.hint{margin:0 0 6px;font-size:14px;line-height:1.3}
+.more{min-height:40px;margin-bottom:2px}
+.main{min-height:52px;padding:8px 16px}
+.gate h1{margin-top:20px}
+.gate .field input{min-height:64px;height:64px}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}.bar.run i{animation-duration:4s}}
 </style>
 </head>
@@ -117,7 +135,7 @@ h2{font-size:20px;margin:38px 0 4px;letter-spacing:-.01em}
         <label class="file"><strong id="fileName"></strong><span id="fileInfo"></span><input id="file" type="file"></label>
         <p class="hint" id="fileHint"></p>
       </section>
-      <button type="button" class="more" id="more" aria-expanded="false"><b data-t="more"></b></button>
+      <button type="button" class="more" id="more" aria-expanded="false" aria-controls="extra"><b data-t="more"></b></button>
       <div id="extra" hidden>
         <label class="field"><span data-t="name"></span><input id="name" type="text" maxlength="80" data-p="namePlace" autocomplete="off"></label>
         <label class="field" id="epgField"><span data-t="epg"></span><input id="epg" type="text" inputmode="url" data-p="epgPlace" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
@@ -168,6 +186,10 @@ ru: {
     HTTP: ['Сервер ответил ошибкой {n}', 'Попробуйте позже или спросите провайдера'],
     EMPTY: ['Плейлист пустой', 'В нём нет ни одного канала'],
     NOT_M3U: ['Это не плейлист', 'По ссылке открывается что-то другое. Нужна ссылка на M3U'],
+    CANCELLED: ['Загрузку отменили', 'Её остановили на телевизоре. Можно отправить ещё раз'],
+    INTERRUPTED: ['Плейлист не дошёл', 'Приложение на телевизоре перезапустилось. Отправьте ещё раз'],
+    FILE_NOT_M3U: ['Телевизор не понял файл', 'В нём нет списка каналов M3U. Выберите другой файл'],
+    FILE_EMPTY: ['В файле нет каналов', 'Выберите другой файл'],
     REPLACED: ['Файл заменён', 'Телевизор получит последний отправленный файл'],
     TOO_BIG: ['Плейлист слишком большой', 'Телевизор принимает до 60 МБ'],
     BUSY: ['Телевизор занят', 'Подождите минуту и отправьте ещё раз'],
@@ -208,6 +230,10 @@ en: {
     HTTP: ['The server returned error {n}', 'Try later or ask your provider'],
     EMPTY: ['The playlist is empty', 'It has no channels'],
     NOT_M3U: ['This is not a playlist', 'The link opens something else. You need a link to an M3U file'],
+    CANCELLED: ['Loading was cancelled', 'Someone stopped it on the TV. You can send it again'],
+    INTERRUPTED: ['The playlist didn’t arrive', 'The app on the TV restarted. Send it again'],
+    FILE_NOT_M3U: ['The TV couldn’t read the file', 'It has no M3U channel list. Choose another file'],
+    FILE_EMPTY: ['The file has no channels', 'Choose another file'],
     REPLACED: ['File replaced', 'The TV will get the last file you sent'],
     TOO_BIG: ['The playlist is too large', 'The TV accepts up to 60 MB'],
     BUSY: ['The TV is busy', 'Wait a minute and send again'],
@@ -219,6 +245,7 @@ var MAX_FILE = 60 * 1024 * 1024;
 var $ = function (id) { return document.getElementById(id); };
 var lang = 'en', T, key = '', tab = 'link', gateMode = '';
 var pending = 0, sending = false, view = { s: 'find' }, tvOn = true, misses = 0, timer = 0, stateBusy = false;
+var fromFile = false, unknown = 0;     // about the pending playlist
 var fileText = null, listShown = '', editing = false;
 
 function saved(name, value) {
@@ -268,6 +295,7 @@ function gate(mode, minutes) {
   gateMode = mode;
   gateMinutes = minutes || gateMinutes;
   clearTimeout(timer);
+  busy(false);                                      // `pending` stays: with the new code we ask what became of it
   $('app').hidden = true;
   $('gate').hidden = false;
   $('gateTitle').textContent = T[mode + 'Title'];
@@ -300,7 +328,7 @@ function draw() {
   if (s === 'done') { big = channels(view.a); small = T.done; cls = 'done'; }
   if (s === 'bad') {
     var http = /^HTTP_(\d+)$/.exec(view.a);
-    var e = T.errors[view.a] || (http ? T.errors.HTTP : T.errors.OTHER);
+    var e = view.b && T.errors['FILE_' + view.a] || T.errors[view.a] || (http ? T.errors.HTTP : T.errors.OTHER);
     big = http ? fill(e[0], 'n', http[1]) : e[0]; small = e[1]; cls = 'bad';
   }
   tv.className = 'tv ' + cls;
@@ -334,8 +362,11 @@ function poll(first) {
       $('app').hidden = false;
       saved('key', key);
       if (pending && d.addId === pending && d.status === 'ok') { pending = 0; success(d.count); }
-      else if (pending && d.addId === pending && d.status === 'error') { pending = 0; busy(false); show('bad', d.code || 'OTHER'); }
-      else if (pending) show('load');
+      else if (pending && d.addId === pending && d.status === 'error') { pending = 0; busy(false); show('bad', d.code || 'OTHER', fromFile); }
+      else if (pending && d.addId !== pending && (unknown += d.tv ? 5 : 1) > 10) {   // the TV knows nothing about it, and had time to say so
+        pending = 0; busy(false); show('bad', 'INTERRUPTED');
+      }
+      else if (pending) { if (d.addId === pending) unknown = 0; show('load'); }
       else if (!sending && /^(find|lost|ready)$/.test(view.s)) show('ready');
       list(d.playlists);
     }
@@ -458,8 +489,10 @@ function submit() {
   function sent(err, d) {
     if (err === 'GATE') return busy(false);
     if (err === 'LOST') { busy(false); return show('lost'); }
-    if (err) { busy(false); return show('bad', err); }
+    if (err) { busy(false); return show('bad', err, text !== null); }
     pending = d.id;
+    unknown = 0;
+    fromFile = text !== null;
     tvOn = d.tv;
     show('load');
     poll();

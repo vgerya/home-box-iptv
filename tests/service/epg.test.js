@@ -19,7 +19,30 @@ function collect(xml, channels, step) {
   c.newFile();
   for (let i = 0; i < buf.length; i += step || buf.length) c.write(buf.subarray(i, i + (step || buf.length)));
   c.endFile();
-  return JSON.parse('{' + c.finish().map((p) => JSON.stringify(p[0]) + ':' + p[1]).join(',') + '}');
+  const g = c.finish(), shows = {}, out = {};
+  g.guides.forEach((id) => { shows[id] = JSON.parse(g.line(id)).p; });
+  g.map.forEach((p) => Object.defineProperty(out, p[0], { value: shows[p[1]], enumerable: true }));
+  return out;
+}
+
+// the answer of /tv/epg, checked against the contract
+function ndjson(r) {
+  assert.match(r.headers['content-type'], /^application\/x-ndjson/);
+  const text = r.buf.toString(), lines = text.split('\n').slice(0, -1).map(JSON.parse), out = { map: {}, shows: {}, lines };
+  assert.ok(text.endsWith('\n'));
+  const end = lines.pop();
+  assert.equal(end.end, 1);
+  let part = 0;
+  for (const l of lines) {
+    if (l.m) { assert.equal(part, 0, 'maps come first'); assert.ok(Object.keys(l.m).length <= 500); Object.assign(out.map, l.m); continue; }
+    part = 1;
+    assert.ok(!(l.k in out.shows), 'every guide once');
+    assert.ok(l.p.every((p, i) => p.length === 5 && p[1] > p[0] && p[0] < end.to && p[1] > end.from && (!i || p[0] >= l.p[i - 1][1])));
+    out.shows[l.k] = l.p;
+  }
+  assert.deepEqual([...new Set(Object.values(out.map))].sort(), Object.keys(out.shows).sort());
+  out.byId = Object.fromEntries(Object.entries(out.map).map(([id, k]) => [id, out.shows[k]]));
+  return Object.assign(out, { from: end.from, to: end.to });
 }
 
 function check(out) {
@@ -113,9 +136,9 @@ test('download: plain, gz file, content-encoding, both, redirects, errors, timeo
   });
   const epg = (url) => call(s, 'POST', '/tv/epg', { body: { url, channels: CH } });
   try {
-    for (const p of ['/plain', '/file.gz', '/enc', '/both', '/bytes', '/r1', '/cut']) { const r = await epg(up.url + p); assert.equal(r.status, 200, p); check(r.json); }
+    for (const p of ['/plain', '/file.gz', '/enc', '/both', '/bytes', '/r1', '/cut']) { const r = await epg(up.url + p); assert.equal(r.status, 200, p); check(ndjson(r).byId); }
     assert.match(lastHeaders['user-agent'], /Tizen/);
-    check((await epg(up.url + '/404,' + up.url + '/plain')).json);
+    check(ndjson(await epg(up.url + '/404,' + up.url + '/plain')).byId);
     for (const [p, code] of [['/403', 'HTTP_403'], ['/html', 'BAD_XML'], ['/hang', 'TIMEOUT'], ['/stall', 'TIMEOUT'], ['/loop', 'REDIRECTS'], ['/evil', 'BAD_URL'], ['/badgz', 'BAD_GZIP'], ['/bomb', 'TOO_BIG'], ['/none', 'HTTP_404']]) {
       const r = await epg(up.url + p);
       assert.equal(r.status, 502, p); assert.equal(r.json.code, code, p);
@@ -127,7 +150,7 @@ test('download: plain, gz file, content-encoding, both, redirects, errors, timeo
     call(s, 'POST', '/tv/epg', { body: { url: up.url + '/hang', channels: CH }, onReq: (r) => { req = r; } }).catch(() => {});
     await sleep(100); req.destroy();
     const t = Date.now();
-    check((await epg(up.url + '/plain')).json);
+    check(ndjson(await epg(up.url + '/plain')).byId);
     assert.ok(Date.now() - t < 400);
   } finally { up.close(); await s.stop(); }
 });
@@ -151,18 +174,18 @@ test('/tv/fetch passes playlists only and not loopback targets', async () => {
   } finally { up.close(); await s.stop(); await strict.stop(); }
 });
 
-for (const WANTED of [500, 5000]) test('150 MB guide, ' + WANTED + ' channels: memory stays small', async () => {
-  const N = 1500, MB = 150, desc = '<desc lang="ru">' + 'Подробное описание передачи для зрителей. '.repeat(9) + '</desc>';
+// [guides, channels]: a usual list; the size the judges measured (4 000 guides, 20 000 channels, up to 5 variants each)
+for (const [N, WANTED, HOURS] of [[500, 1500, 60], [4000, 12000, 48], [4000, 20000, 48], [12000, 20000, 30]]) test(N + ' guides, ' + WANTED + ' channels: small answer, small memory, now and next described', async () => {
+  const desc = (i) => '<desc lang="ru">' + ('Описание ' + i + ' передачи для зрителей. ').repeat(14) + '</desc>';
   let bytes = 0;
   const up = await upstream((req, res) => {
-    let ch = -1, day = 0;
-    res.write(doc('').replace('</tv>', '') + Array.from({ length: N }, (_, i) => `<channel id="c${i}"><display-name>Канал ${i}</display-name></channel>`).join('\n'));
+    let ch = 0;
+    res.write(doc('').replace('</tv>', '') + Array.from({ length: N }, (_, i) => `<channel id="c${i}.guide"><display-name>Канал ${i}</display-name></channel>`).join('\n'));
     (function more() {
-      while (bytes < MB * 1048576) {
-        ch += 1; if (ch === N) { ch = 0; day += 1; }
+      while (ch < N) {
         let block = '';
-        const from = -24 + day * 6;
-        for (let i = 0; i < 6; i += 1) block += show('c' + ch, from + i, from + i + 1, 'Передача ' + i, desc);
+        for (let h = -10; h < HOURS - 10; h += 1) block += show('c' + ch + '.guide', h + 0.25, h + 1.25, 'Передача номер ' + h, desc(h) + '<category lang="ru">Кино</category>');
+        ch += 1;
         const b = Buffer.from(block);
         bytes += b.length;
         if (!res.write(b)) return res.once('drain', more);
@@ -172,15 +195,19 @@ for (const WANTED of [500, 5000]) test('150 MB guide, ' + WANTED + ' channels: m
   });
   const s = await startService();
   try {
-    const idle = s.peakMb(), t = Date.now();
-    const channels = Array.from({ length: WANTED }, (_, i) => ({ id: 'id' + i, tvgId: i % 2 ? 'c' + (i % N) : '', name: 'Канал ' + (i % N) + ' HD' }));
+    const t = Date.now();
+    const channels = Array.from({ length: WANTED }, (_, i) => ({ id: 'id' + i.toString(36) + 'xxxxxxxx', tvgId: i % 2 ? 'c' + (i % N) + '.guide' : '', name: 'Канал ' + (i % N) + ' HD' }));
     const r = await call(s, 'POST', '/tv/epg', { body: { url: up.url, channels } });
     const ms = Date.now() - t, peak = s.peakMb();
     assert.equal(r.status, 200);
-    assert.equal(Object.keys(r.json).length, WANTED);
-    assert.ok(r.buf.length < 60 * 1048576);
-    console.log(`# ${(bytes / 1048576).toFixed(0)} MB in ${(ms / 1000).toFixed(1)} s, RSS ${idle.toFixed(0)} -> peak ${peak.toFixed(0)} MB, answer ${(r.buf.length / 1048576).toFixed(1)} MB, ${r.json.id1.length} programmes per channel, description now: ${r.json.id1.filter((p) => p[1] > now)[0][3].length} chars`);
-    assert.ok(r.json.id1.filter((p) => p[1] > now)[0][3].length >= 100, 'the current programme keeps its description');
+    const g = ndjson(r), lists = Object.values(g.shows);
+    assert.equal(Object.keys(g.map).length, WANTED);
+    assert.equal(lists.length, N);
+    let shortest = 1e9;
+    lists.forEach((l) => l.filter((p) => p[1] > now).slice(0, 2).forEach((p) => { shortest = Math.min(shortest, p[3].length); }));
+    console.log(`# ${N} guides, ${WANTED} channels, ${(bytes / 1048576).toFixed(0)} MB XML: ${(ms / 1000).toFixed(1)} s, peak RSS ${peak.toFixed(0)} MB, answer ${(r.buf.length / 1048576).toFixed(1)} MB, window ${Math.round((g.to - now) / H)} h, ${lists[0].length} programmes each, shortest now/next description ${shortest}`);
+    assert.ok(r.buf.length <= 12 * 1048576, 'answer ' + r.buf.length);
+    assert.ok(shortest >= (N > 4000 ? 50 : 350), 'descriptions of now and next: ' + shortest);
     assert.ok(peak < 260, 'peak ' + peak);
   } finally { up.close(); await s.stop(); }
 });

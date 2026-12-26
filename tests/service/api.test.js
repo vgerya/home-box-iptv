@@ -145,7 +145,7 @@ test('Xtream login and links', () => withService({}, async (s) => {
   assert.match(c.source.url, /\/get\.php\?username=u&password=p&type=m3u_plus/);
 }));
 
-test('file: raw text and JSON text, waits for the TV, freed after ack', () => withService({ pollMs: 200 }, async (s) => {
+test('file: raw text and JSON text, waits for the TV, freed when the app is done', () => withService({ pollMs: 200 }, async (s) => {
   const text = '\ufeff#EXTM3U\n#EXTINF:-1,Первый\nhttp://a.tv/1\n';
   const r = (await call(s, 'POST', '/api/add?name=' + encodeURIComponent('Мой.m3u8'), { body: text, headers: { 'Content-Type': 'text/plain;charset=UTF-8' } })).json;
   const p = await poll(s);
@@ -153,6 +153,8 @@ test('file: raw text and JSON text, waits for the TV, freed after ack', () => wi
   assert.equal(p.commands[0].hasText, true);
   assert.equal((await call(s, 'GET', '/tv/text?id=' + r.id)).buf.toString(), text);
   await poll(s, p.boot + ':' + r.id);
+  assert.equal((await call(s, 'GET', '/tv/text?id=' + r.id)).status, 200, 'kept while loading');
+  await call(s, 'POST', '/tv/state', { body: { status: 'ok', count: 1, addId: r.id } });
   assert.equal((await call(s, 'GET', '/tv/text?id=' + r.id)).status, 404);
   assert.equal((await call(s, 'POST', '/api/add', { body: { name: 'x', text } })).status, 200);
   assert.equal((await call(s, 'POST', '/api/add', { body: { name: 'x', text: '<html></html>' } })).json.code, 'NOT_M3U');
@@ -197,6 +199,88 @@ test('messy pasted text', () => {
   assert.deepEqual(plain(parseXtream('Host URL: x.tv:80 Username = abc Password = 123')), ['http://x.tv:80', 'abc', '123']);
   assert.deepEqual(plain(parseXtream('http://x.tv/get.php?username=a%20b&password=c')), ['http://x.tv', 'a b', 'c']);
   assert.equal(parseXtream('http://x.tv/list.m3u'), null);
+});
+
+test('a login inside an ordinary link belongs to the link', () => withService({}, async (s) => {
+  const { parseXtream } = require(SERVICE).internals;
+  const links = ['http://host.tv/a.m3u?username=joe&password=pw1', 'http://host.tv/list?user=joe&pass=pw1', 'http://host.tv/pl.php?login=joe&password=pw1',
+    'http://host.tv/a.m3u?url=http://x.tv&username=joe&password=pw1'];
+  for (const url of links) {
+    for (const text of [url, 'Ваша ссылка: ' + url + ' удачи', url.slice(7)]) {
+      if (text === url.slice(7) && /=http:/.test(url)) continue;         // two addresses, the first one bare: anyone's guess
+      assert.equal(parseXtream(text), null, text);
+      const r = (await call(s, 'POST', '/api/add', { body: { url: text } })).json;
+      const cmd = (await poll(s)).commands.filter((c) => c.id === r.id)[0];
+      assert.equal(cmd.source.url, url);
+      assert.equal(cmd.epgUrl, '');
+    }
+  }
+  assert.equal(parseXtream('http://x.tv/a.m3u логин: joe пароль: pw1'), null, 'a full link wins over the login next to it');
+  const x = parseXtream('Портал http://x.tv:8080 логин: joe пароль: p?w=1 сайт http://y.tv/?user=no&pass=no');
+  assert.deepEqual([x.server, x.user, x.pass], ['http://x.tv:8080', 'joe', 'p?w=1']);
+  const t = Date.now();
+  for (const bad of ['a.', '?a=', 'a.?', 'http://a.', 'user=']) parseXtream(bad.repeat(9000));
+  assert.ok(Date.now() - t < 1500, 'took ' + (Date.now() - t));
+}, { HB_TEST_LIMITS: '{"queue":50}' }));
+
+test('app restarted while loading: offered once more, then reported to the phone', () => withService({ pollMs: 150 }, async (s) => {
+  const as = async (app, ack) => (await call(s, 'GET', '/tv/poll?app=' + app + '&ack=' + (ack || 'x'))).json;
+  const status = async (id) => { const j = (await call(s, 'GET', '/api/state?id=' + id)).json; return j.status + j.code; };
+  const text = '#EXTM3U\n#EXTINF:-1,A\nhttp://a.tv/1\n';
+  const done = (await call(s, 'POST', '/api/add', { body: { url: 'http://a.tv/0' } })).json.id;
+  const url = (await call(s, 'POST', '/api/add', { body: { url: 'http://a.tv/1' } })).json.id;
+  const file = (await call(s, 'POST', '/api/add', { body: { name: 'f', text } })).json.id;
+  const boot = (await as('aaaaaaaa')).boot;
+  await call(s, 'POST', '/tv/state', { body: { status: 'ok', count: 2, addId: done } });
+  assert.equal((await as('aaaaaaaa', boot + ':' + file)).commands.length, 0);
+  assert.equal(await status(file), 'loading');
+  const again = (await as('bbbbbbbb', boot + ':0')).commands;
+  assert.deepEqual(again.map((c) => [c.id, c.again]), [[url, true], [file, true]]);
+  assert.equal((await call(s, 'GET', '/tv/text?id=' + file)).buf.toString(), text);
+  assert.equal((await as('bbbbbbbb', boot + ':' + file)).commands.length, 0);
+  await call(s, 'POST', '/tv/state', { body: { status: 'error', code: 'CANCELLED', addId: url } });
+  assert.equal((await as('cccccccc', boot + ':0')).commands.length, 0, 'not a second time');
+  assert.equal(await status(done), 'ok');
+  assert.equal(await status(url), 'errorCANCELLED');
+  assert.equal(await status(file), 'errorINTERRUPTED');
+  assert.equal((await call(s, 'GET', '/tv/text?id=' + file)).status, 404);
+}));
+
+test('service restarted while the app loads: the result still finds the phone', () => withService({}, async (s) => {
+  assert.equal((await call(s, 'GET', '/api/state?id=77')).json.addId, 0);
+  await call(s, 'POST', '/tv/state', { body: { status: 'loading', addId: 77 } });
+  await call(s, 'POST', '/tv/state', { body: { status: 'ok', count: 9, addId: 77 } });
+  const j = (await call(s, 'GET', '/api/state?id=77')).json;
+  assert.deepEqual([j.addId, j.status, j.count], [77, 'ok', 9]);
+}));
+
+test('launch secret: demanded only after the app has used it; a new one arrives through onRequest', async () => {
+  const s = { port: 9000 + process.pid % 90 }, T1 = 'hb1-' + 'a'.repeat(32), T2 = 'hb1-' + 'b'.repeat(32);
+  let data = null;
+  const env = process.env.HB_PORT;
+  process.env.HB_PORT = String(s.port);
+  global.tizen = { application: { getCurrentApplication: () => ({ getRequestedAppControl: () => (data === null ? null : { appControl: { data } }), exit() {} }) } };
+  delete require.cache[SERVICE];
+  const svc = require(SERVICE);
+  const st = async (t) => (await call(s, 'GET', '/tv/info' + (t ? '?t=' + t : ''), { headers: { Origin: 'null' } })).status;
+  try {
+    svc.onStart(); svc.onRequest();
+    await sleep(100);
+    assert.equal(await st(), 200);
+    assert.equal(await st(T1), 200, 'data did not arrive: everything still works');
+    data = [{ key: 'homebox.token', value: ['hb1-cut'] }]; svc.onRequest();
+    assert.equal(await st(T1), 200);
+    data = [{ key: 'x', value: [] }, { key: 'homebox.token', value: [T1] }]; svc.onRequest();
+    assert.equal(await st(), 200, 'not proven yet');
+    assert.equal(await st(T1), 200);
+    assert.equal(await st(), 403);
+    assert.equal(await st(T2), 403);
+    assert.equal((await call(s, 'GET', '/tv/poll')).json.code, 'TOKEN');
+    assert.equal((await call(s, 'GET', '/')).status, 200, 'the phone page is not affected');
+    data = [{ key: 'homebox.token', value: [T2] }]; svc.onRequest();
+    assert.equal(await st(T2), 200);
+    assert.equal(await st(T1), 200);
+  } finally { svc.onStop(); delete global.tizen; delete require.cache[SERVICE]; if (env === undefined) delete process.env.HB_PORT; else process.env.HB_PORT = env; }
 });
 
 test('takes the next port when 8899 is busy', { skip: process.env.CI_NO_PORT }, async () => {

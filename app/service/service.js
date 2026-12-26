@@ -25,6 +25,7 @@ var MB = 1024 * 1024;
 var LIMITS = {
   jsonBody: 256 * 1024,            // rename, remove, add by link
   textBody: 60 * MB,               // playlist file from the phone
+  textKeep: 16 * MB,               // a file up to this size is kept until the app has saved it
   tvBody: 16 * MB,                 // channel list / state from the app
   queue: 20,                       // commands waiting for the TV
   wrongKeys: 8, lockMs: 5 * 60 * 1000,
@@ -34,7 +35,7 @@ var LIMITS = {
   totalMs: 10 * 60 * 1000,
   epgRaw: 400 * MB, epgUnpacked: 2048 * MB,
   fetchBytes: 60 * MB,
-  epgStore: 24 * MB, epgOutput: 12 * MB,
+  epgStore: 24 * MB, epgOutput: 12 * MB  /* bytes */,
   exitIdleMs: 10 * 60 * 1000       // the app is gone: stop the service
 };
 (function () {                     // tests shorten the timers
@@ -201,7 +202,9 @@ var PHONE_PAGE = [
   ".main:active{transform:scale(.985)}\n",
   ".main:disabled{background:var(--raised);color:var(--muted)}\n",
   ".more{display:block;width:100%;min-height:48px;margin:0 0 6px;text-align:left;color:var(--muted);font-size:16px}\n",
-  ".more b{font-weight:400;border-bottom:1px solid var(--line);padding-bottom:2px}\n",
+  ".more b{font-weight:400}\n",
+  ".more b:after{content:\"\";display:inline-block;width:8px;height:8px;margin:0 4px 3px 12px;border:solid var(--lamp);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}\n",
+  ".more[aria-expanded=true] b:after{transform:translateY(4px) rotate(225deg)}\n",
   ".file{display:flex;flex-direction:column;justify-content:center;min-height:128px;margin-bottom:14px;padding:18px;border-radius:14px;border:2px dashed var(--line);background:var(--panel);text-align:center;position:relative;overflow-wrap:anywhere}\n",
   ".file input{position:absolute;top:0;left:0;width:100%;height:100%;opacity:0}\n",
   ".file strong{font-size:18px}\n",
@@ -221,6 +224,22 @@ var PHONE_PAGE = [
   ".gate h1{font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:48px 0 12px}\n",
   ".gate p{margin:0 0 26px;color:var(--muted)}\n",
   ".gate input{text-align:center;font-size:32px;letter-spacing:.24em;padding-left:.24em;height:76px;font-weight:600;font-variant-numeric:tabular-nums}\n",
+  "/* short phones: the send button stays in sight */\n",
+  "@media (max-height:720px){\n",
+  ".page{padding-top:calc(4px + env(safe-area-inset-top))}\n",
+  ".tv{margin:2px 0 24px}\n",
+  ".screen{min-height:96px;padding:12px 16px 14px}\n",
+  ".big{font-size:21px}.tv.done .big{font-size:28px}\n",
+  ".small{margin-top:4px;font-size:15px;line-height:1.35}\n",
+  ".tabs{margin-bottom:10px}.tabs button{height:42px}\n",
+  ".field{margin-bottom:8px}.field span{margin-bottom:3px;font-size:14px}\n",
+  ".field input{min-height:46px;padding:9px 14px}.field textarea{height:92px;padding:10px 14px}\n",
+  ".hint{margin:0 0 6px;font-size:14px;line-height:1.3}\n",
+  ".more{min-height:40px;margin-bottom:2px}\n",
+  ".main{min-height:52px;padding:8px 16px}\n",
+  ".gate h1{margin-top:20px}\n",
+  ".gate .field input{min-height:64px;height:64px}\n",
+  "}\n",
   "@media (prefers-reduced-motion:reduce){*{transition:none!important}.bar.run i{animation-duration:4s}}\n",
   "</style>\n",
   "</head>\n",
@@ -265,7 +284,7 @@ var PHONE_PAGE = [
   "        <label class=\"file\"><strong id=\"fileName\"></strong><span id=\"fileInfo\"></span><input id=\"file\" type=\"file\"></label>\n",
   "        <p class=\"hint\" id=\"fileHint\"></p>\n",
   "      </section>\n",
-  "      <button type=\"button\" class=\"more\" id=\"more\" aria-expanded=\"false\"><b data-t=\"more\"></b></button>\n",
+  "      <button type=\"button\" class=\"more\" id=\"more\" aria-expanded=\"false\" aria-controls=\"extra\"><b data-t=\"more\"></b></button>\n",
   "      <div id=\"extra\" hidden>\n",
   "        <label class=\"field\"><span data-t=\"name\"></span><input id=\"name\" type=\"text\" maxlength=\"80\" data-p=\"namePlace\" autocomplete=\"off\"></label>\n",
   "        <label class=\"field\" id=\"epgField\"><span data-t=\"epg\"></span><input id=\"epg\" type=\"text\" inputmode=\"url\" data-p=\"epgPlace\" autocapitalize=\"off\" autocorrect=\"off\" autocomplete=\"off\" spellcheck=\"false\"></label>\n",
@@ -316,6 +335,10 @@ var PHONE_PAGE = [
   "    HTTP: ['Сервер ответил ошибкой {n}', 'Попробуйте позже или спросите провайдера'],\n",
   "    EMPTY: ['Плейлист пустой', 'В нём нет ни одного канала'],\n",
   "    NOT_M3U: ['Это не плейлист', 'По ссылке открывается что-то другое. Нужна ссылка на M3U'],\n",
+  "    CANCELLED: ['Загрузку отменили', 'Её остановили на телевизоре. Можно отправить ещё раз'],\n",
+  "    INTERRUPTED: ['Плейлист не дошёл', 'Приложение на телевизоре перезапустилось. Отправьте ещё раз'],\n",
+  "    FILE_NOT_M3U: ['Телевизор не понял файл', 'В нём нет списка каналов M3U. Выберите другой файл'],\n",
+  "    FILE_EMPTY: ['В файле нет каналов', 'Выберите другой файл'],\n",
   "    REPLACED: ['Файл заменён', 'Телевизор получит последний отправленный файл'],\n",
   "    TOO_BIG: ['Плейлист слишком большой', 'Телевизор принимает до 60 МБ'],\n",
   "    BUSY: ['Телевизор занят', 'Подождите минуту и отправьте ещё раз'],\n",
@@ -356,6 +379,10 @@ var PHONE_PAGE = [
   "    HTTP: ['The server returned error {n}', 'Try later or ask your provider'],\n",
   "    EMPTY: ['The playlist is empty', 'It has no channels'],\n",
   "    NOT_M3U: ['This is not a playlist', 'The link opens something else. You need a link to an M3U file'],\n",
+  "    CANCELLED: ['Loading was cancelled', 'Someone stopped it on the TV. You can send it again'],\n",
+  "    INTERRUPTED: ['The playlist didn’t arrive', 'The app on the TV restarted. Send it again'],\n",
+  "    FILE_NOT_M3U: ['The TV couldn’t read the file', 'It has no M3U channel list. Choose another file'],\n",
+  "    FILE_EMPTY: ['The file has no channels', 'Choose another file'],\n",
   "    REPLACED: ['File replaced', 'The TV will get the last file you sent'],\n",
   "    TOO_BIG: ['The playlist is too large', 'The TV accepts up to 60 MB'],\n",
   "    BUSY: ['The TV is busy', 'Wait a minute and send again'],\n",
@@ -367,6 +394,7 @@ var PHONE_PAGE = [
   "var $ = function (id) { return document.getElementById(id); };\n",
   "var lang = 'en', T, key = '', tab = 'link', gateMode = '';\n",
   "var pending = 0, sending = false, view = { s: 'find' }, tvOn = true, misses = 0, timer = 0, stateBusy = false;\n",
+  "var fromFile = false, unknown = 0;     // about the pending playlist\n",
   "var fileText = null, listShown = '', editing = false;\n",
   "\n",
   "function saved(name, value) {\n",
@@ -416,6 +444,7 @@ var PHONE_PAGE = [
   "  gateMode = mode;\n",
   "  gateMinutes = minutes || gateMinutes;\n",
   "  clearTimeout(timer);\n",
+  "  busy(false);                                      // `pending` stays: with the new code we ask what became of it\n",
   "  $('app').hidden = true;\n",
   "  $('gate').hidden = false;\n",
   "  $('gateTitle').textContent = T[mode + 'Title'];\n",
@@ -448,7 +477,7 @@ var PHONE_PAGE = [
   "  if (s === 'done') { big = channels(view.a); small = T.done; cls = 'done'; }\n",
   "  if (s === 'bad') {\n",
   "    var http = /^HTTP_(\\d+)$/.exec(view.a);\n",
-  "    var e = T.errors[view.a] || (http ? T.errors.HTTP : T.errors.OTHER);\n",
+  "    var e = view.b && T.errors['FILE_' + view.a] || T.errors[view.a] || (http ? T.errors.HTTP : T.errors.OTHER);\n",
   "    big = http ? fill(e[0], 'n', http[1]) : e[0]; small = e[1]; cls = 'bad';\n",
   "  }\n",
   "  tv.className = 'tv ' + cls;\n",
@@ -482,8 +511,11 @@ var PHONE_PAGE = [
   "      $('app').hidden = false;\n",
   "      saved('key', key);\n",
   "      if (pending && d.addId === pending && d.status === 'ok') { pending = 0; success(d.count); }\n",
-  "      else if (pending && d.addId === pending && d.status === 'error') { pending = 0; busy(false); show('bad', d.code || 'OTHER'); }\n",
-  "      else if (pending) show('load');\n",
+  "      else if (pending && d.addId === pending && d.status === 'error') { pending = 0; busy(false); show('bad', d.code || 'OTHER', fromFile); }\n",
+  "      else if (pending && d.addId !== pending && (unknown += d.tv ? 5 : 1) > 10) {   // the TV knows nothing about it, and had time to say so\n",
+  "        pending = 0; busy(false); show('bad', 'INTERRUPTED');\n",
+  "      }\n",
+  "      else if (pending) { if (d.addId === pending) unknown = 0; show('load'); }\n",
   "      else if (!sending && /^(find|lost|ready)$/.test(view.s)) show('ready');\n",
   "      list(d.playlists);\n",
   "    }\n",
@@ -606,8 +638,10 @@ var PHONE_PAGE = [
   "  function sent(err, d) {\n",
   "    if (err === 'GATE') return busy(false);\n",
   "    if (err === 'LOST') { busy(false); return show('lost'); }\n",
-  "    if (err) { busy(false); return show('bad', err); }\n",
+  "    if (err) { busy(false); return show('bad', err, text !== null); }\n",
   "    pending = d.id;\n",
+  "    unknown = 0;\n",
+  "    fromFile = text !== null;\n",
   "    tvOn = d.tv;\n",
   "    show('load');\n",
   "    poll();\n",
@@ -782,8 +816,13 @@ function extractUrl(raw) {
 
 function parseXtream(raw, findUrl) {
   var text = String(raw || '').slice(0, 20000).replace(/&amp;/gi, '&');
-  function field(names) {
-    var m = text.match(new RegExp('(?:^|[^a-zа-яё])(?:' + names + ')\\s*(?:[:=]|\\s-|—|–)\\s*(\\S+)', 'i'));
+  // "username=" inside a link belongs to that link: links are taken out before looking for a login.
+  var words = text.replace(/https?:\/\/[^\s<>"'`«»“”|\\]+/gi, ' ').split(/\s+/).filter(function (w) {
+    var q = w.indexOf('?'), dot = w.indexOf('.');                        // the same without http://
+    return !(dot >= 0 && dot < q && w.indexOf('=', q) > 0);
+  }).join(' ');
+  function field(names, from) {
+    var m = from.match(new RegExp('(?:^|[^a-zа-яё])(?:' + names + ')\\s*(?:[:=]|\\s-|—|–)\\s*(\\S+)', 'i'));
     return m ? m[1].replace(/[,;]+$/, '') : '';
   }
   var url = findUrl(text), link = url.match(/^(https?:\/\/[^?#]*?)\/(?:get|player_api|xmltv)\.php\?(.*)$/i);
@@ -796,9 +835,10 @@ function parseXtream(raw, findUrl) {
     if (q.username && q.password) return { server: link[1], user: q.username, pass: q.password, link: true };
     return null;
   }
-  var user = field('user\\s?name|user|login|логин|пользователь|имя пользователя');
-  var pass = field('password|pass|pwd|пароль');
-  var server = findUrl(field('server(?: url)?|host(?: url)?|portal(?: url)?|url|dns|сервер|портал|хост|адрес')) || url;
+  var user = field('user\\s?name|user|login|логин|пользователь|имя пользователя', words);
+  var pass = field('password|pass|pwd|пароль', words);
+  var server = findUrl(field('server(?: url)?|host(?: url)?|portal(?: url)?|url|dns|сервер|портал|хост|адрес', text)) || url;
+  if (/\?|\.m3u8?$/i.test(server)) return null;                            // a complete link, not a server address
   if (server && user && pass) return { server: server.replace(/\/+$/, ''), user: user, pass: pass, link: false };
   return null;
 }
@@ -831,7 +871,10 @@ function freshState() {
     key: ENV.HB_KEY && /^\d{6}$/.test(ENV.HB_KEY) ? ENV.HB_KEY : randomKey(),
     boot: crypto.randomBytes(6).toString('hex'),
     port: 0, server: null,
-    nextId: 1, queue: [], texts: dict(),
+    // Not from 1: after a restart an old number must never mean a new playlist.
+    nextId: (crypto.randomBytes(4).readUInt32BE(0) % 1000000000 + 1) * 1000, running: dict(), app: '',
+    tokens: dict(), guarded: false,
+    queue: [], texts: dict(),
     waiter: null, lastSeen: 0,
     adds: dict(), addOrder: [], lastAdd: 0,
     playlists: [], lastHello: 0,
@@ -844,6 +887,7 @@ function tvOnline() { return !!state.waiter || Date.now() - state.lastSeen < 120
 
 function push(cmd) {
   cmd.id = state.nextId;
+  cmd.at = Date.now();
   state.nextId += 1;
   state.queue.push(cmd);
   if (state.waiter) state.waiter();
@@ -863,11 +907,39 @@ function acknowledge(ack) {
   var last = Number(m[2]);
   state.queue = state.queue.filter(function (cmd) {
     if (cmd.id > last) return true;
-    delete state.texts[cmd.id];
-    var add = state.adds[cmd.id];
+    var add = state.adds[cmd.id], text = state.texts[cmd.id];
     if (add && add.status === 'waiting') add.status = 'loading';
+    if (text && text.length > LIMITS.textKeep) delete state.texts[cmd.id];
+    if (add && add.status === 'loading') state.running[cmd.id] = cmd; else delete state.texts[cmd.id];
     return false;
   });
+}
+
+function settled(id) {
+  delete state.running[id];
+  if (!state.queue.some(function (cmd) { return cmd.id === id; })) delete state.texts[id];
+}
+
+/* The TV app was started again: what the previous one was still loading is offered once more. Only once, so that a
+ * playlist that crashes the app cannot do it for ever. The app itself skips what it had already saved. */
+function newApp(id) {
+  if (!/^[0-9a-z]{6,40}$/i.test(id || '') || id === state.app) return;
+  var before = state.app, again = [];
+  state.app = id;
+  if (!before) return;
+  Object.keys(state.running).forEach(function (n) {
+    var cmd = state.running[n], add = state.adds[n];
+    delete state.running[n];
+    if (add && !cmd.again && (!cmd.hasText || state.texts[n])) {
+      cmd.again = true;
+      add.status = 'waiting';
+      again.push(cmd);
+      return;
+    }
+    delete state.texts[n];
+    if (add) { add.status = 'error'; add.code = 'INTERRUPTED'; }
+  });
+  state.queue = again.concat(state.queue).sort(function (a, b) { return a.id - b.id; });
 }
 
 // ------------------------------------------------------------------ http plumbing
@@ -943,6 +1015,27 @@ function originAllowed(req) {
   return !o || !/^https?:/i.test(o) || /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/i.test(o);
 }
 
+/* A sandboxed frame in the TV's own browser also has a null origin. So the app hands the service a secret when it
+ * launches it (app control data) and repeats it in every request. It is demanded only after the app has shown that
+ * it knows it: on a set where the data does not arrive everything works as before. */
+var TOKEN = /^hb1-[0-9a-f]{32}$/;
+
+function takeToken() {
+  if (typeof tizen === 'undefined' || !state) return;
+  try {
+    var data = tizen.application.getCurrentApplication().getRequestedAppControl().appControl.data;
+    for (var i = 0; i < data.length; i += 1) {
+      if (data[i].key === 'homebox.token' && TOKEN.test(data[i].value[0])) state.tokens[data[i].value[0]] = true;
+    }
+  } catch (e) { /* started without data */ }
+}
+
+function tokenAllowed(token) {
+  if (typeof token === 'string' && state.tokens[token]) state.guarded = true;
+  else if (state.guarded) return false;
+  return true;
+}
+
 function phoneAllowed(req, res) {
   var ip = plainAddress(req.socket.remoteAddress), now = Date.now(), w = state.wrong[ip];
   if (w && w.until && w.until <= now) { delete state.wrong[ip]; w = null; }
@@ -990,6 +1083,7 @@ function queueText(req, res, name, buffer) {
   if (!/\S/.test(head)) return refuse(req, res, 400, 'EMPTY');
   if (!/#EXTM3U|#EXTINF/i.test(head)) return refuse(req, res, 400, 'NOT_M3U');
   // One unread file at a time: a TV has little memory.
+  Object.keys(state.running).forEach(function (n) { delete state.texts[n]; });
   state.queue = state.queue.filter(function (cmd) {
     if (!cmd.hasText) return true;
     delete state.texts[cmd.id];
@@ -1021,7 +1115,7 @@ function phoneAdd(req, res, query) {
       url = extractUrl(data.url);
       if (!url) return refuse(req, res, 400, 'BAD_URL');
       login = parseXtream(url, extractUrl);
-      if (login) {
+      if (login && login.link) {                                         // only get.php and its sisters
         made = xtreamUrls(login.server, login.user, login.pass);
         if (!/\/get\.php\?/i.test(url)) url = made.url;                 // player_api.php / xmltv.php was pasted
         else if (!/[?&]type=/i.test(url)) url += '&type=m3u_plus&output=ts';
@@ -1052,7 +1146,7 @@ function phoneEdit(req, res, type) {
 }
 
 function phoneState(res, query) {
-  var id = Number(query.id) || state.lastAdd, add = state.adds[id];
+  var id = query.id ? Number(query.id) : state.lastAdd, add = state.adds[id];
   if (query.hello && Date.now() - state.lastHello > 3000 && state.queue.length < LIMITS.queue) {
     state.lastHello = Date.now();
     push({ type: 'phone' });
@@ -1068,6 +1162,7 @@ function phoneState(res, query) {
 
 function tvPoll(req, res, query) {
   acknowledge(query.ack);
+  newApp(query.app);
   state.lastSeen = Date.now();
   if (state.waiter) state.waiter();                                      // an older poll of the same app: finish it
   var finished = false, timer;
@@ -1093,8 +1188,16 @@ function tvPoll(req, res, query) {
 function tvState(req, res) {
   readJson(req, res, LIMITS.tvBody, function (data) {
     state.lastSeen = Date.now();
-    var add = state.adds[data.addId === undefined ? state.lastAdd : data.addId];
-    if (add && /^(waiting|loading|ok|error)$/.test(data.status)) {
+    var id = data.addId === undefined ? state.lastAdd : Number(data.addId), add = state.adds[id];
+    var known = /^(waiting|loading|ok|error)$/.test(data.status);
+    if (!add && known && id > 0 && data.addId !== undefined) {           // sent before this service was restarted
+      var last = state.lastAdd;
+      rememberAdd(id, '');
+      add = state.adds[id];
+      state.lastAdd = last || id;
+    }
+    if (add && known) {
+      if (/^(ok|error)$/.test(data.status)) settled(id);
       add.status = data.status;
       add.count = Number(data.count) || 0;
       add.code = cut(String(data.code || ''), 40).replace(/[^A-Z0-9_]/gi, '');
@@ -1361,12 +1464,14 @@ function normalName(s) {
     .replace(/ /g, '');
 }
 
+function jsonBytes(s) { return Buffer.byteLength(JSON.stringify(s), 'utf8'); }
+
 /* Collects the wanted programmes. Fed with one-byte ("binary") strings: cheap, and a chunk may end anywhere,
  * even inside a UTF-8 letter; only the pieces that are kept get decoded. */
 function EpgCollector(channels, now) {
   var from = now - 3 * 3600000, to = now + 36 * 3600000;
   var byTvg = dict(), byName = dict(), nameIds = dict(), wanted = dict();
-  var shows = dict(), stored = 0, count = 0, seen = 0;
+  var shows = dict(), nextStart = dict(), categories = dict(), stored = 0, count = 0, seen = 0;
   var rest = '', decode = decodeUtf8, first = true, sawTv = false, skipComment = false;
   var MAX_ELEMENT = 1024 * 1024;
 
@@ -1402,15 +1507,24 @@ function EpgCollector(channels, now) {
     var start = xmltvTime(attribute(tag, 'start')), stop = xmltvTime(attribute(tag, 'stop'));
     if (!(start < to) || stop <= from || start < from - 12 * 3600000) return;
     if (!(stop > start)) stop = 0;                                       // repaired in finish()
-    var max = stored > LIMITS.epgStore ? 0 : stored > LIMITS.epgStore / 2 ? 120 : 400;
+    if (stored > LIMITS.epgStore * 2 && start > now + 6 * 3600000) return;
+    // Memory is short: descriptions only for what is on now and next.
+    var near = start <= now ? !(stop <= now) : !(start > nextStart[id]);
+    if (near && start > now) nextStart[id] = start;
+    var max = near || stored < LIMITS.epgStore / 2 ? 400 : stored < LIMITS.epgStore ? 120 : 0;
     var title = cut(xmlText(decode(child(body, 'title'))), 200);
-    if (!title || stored > LIMITS.epgStore * 2) return;
+    if (!title || stored > LIMITS.epgStore * 5) return;
     var desc = max ? xmlText(decode(child(body, 'desc'))) : '';
     if (desc.length > max) desc = desc.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '').replace(/\s+\S{0,20}$/, '') + '…';
     if (desc) desc = toBuffer(desc, 'utf8').toString('utf8');            // drop the long original
-    var item = [start, stop, title, desc, cut(xmlText(decode(child(body, 'category'))), 60)];
+    var category = cut(xmlText(decode(child(body, 'category'))), 60);
+    category = categories[category] = categories[category] || category;  // a few words repeated many times
+    var item = {
+      start: start, stop: stop, title: title, desc: desc, category: category, near: false,
+      base: 40 + jsonBytes(title) + jsonBytes(category), wide: desc ? jsonBytes(desc) / desc.length : 0
+    };
     (shows[id] = shows[id] || []).push(item);
-    stored += 80 + 2 * (title.length + desc.length);
+    stored += 160 + 2 * (title.length + desc.length);
     count += 1;
   }
 
@@ -1492,23 +1606,37 @@ function EpgCollector(channels, now) {
 
   this.stats = function () { return { programmes: count, seen: seen, channels: Object.keys(shows).length }; };
 
-  // -> [[channelId, json], ...]; channels that share a guide share one string
+  // Sorts and repairs one guide.
+  function repair(list) {
+    var clean = [];
+    list.sort(function (a, b) { return a.start - b.start; });
+    list.forEach(function (p, i) {
+      if (i && list[i - 1].start === p.start) return;                    // the same show twice
+      for (var j = i + 1; j < list.length && list[j].start === p.start;) j += 1;
+      var next = list[j];
+      if (!p.stop) p.stop = next ? next.start : p.start + 3600000;
+      if (next && p.stop > next.start) p.stop = next.start;              // overlaps would show two programmes "now"
+      if (p.stop > from) clean.push(p);
+    });
+    var ahead = clean.filter(function (p) { return p.stop > now; });
+    clean.forEach(function (p) { p.near = p === ahead[0] || p === ahead[1]; });   // on now and next
+    return clean;
+  }
+
+  function descLimit(p, step) {
+    if (p.near) return step.near;
+    return p.stop <= now || p.start > now + step.ahead * 3600000 ? 0 : step.desc;
+  }
+
+  /* -> {map: [[channelId, guideId], ...], guides: [guideId, ...], from, to, line(guideId)}
+   * The size is estimated in bytes from numbers taken once, so trying the steps costs little. */
   this.finish = function () {
-    var json = dict(), size = 0, limit, out = [], total;
+    var byPlainId = dict(), used = dict(), map = [], guides = [], mapSize = 0, step;
     Object.keys(shows).forEach(function (id) {
-      var list = shows[id].sort(function (a, b) { return a[0] - b[0]; }), clean = [];
-      list.forEach(function (p, i) {
-        if (i && list[i - 1][0] === p[0]) return;                        // the same show twice
-        for (var j = i + 1; j < list.length && list[j][0] === p[0];) j += 1;
-        var next = list[j];
-        if (!p[1]) p[1] = next ? next[0] : p[0] + 3600000;
-        if (next && p[1] > next[0]) p[1] = next[0];                      // overlaps would show two programmes "now"
-        if (p[1] > from) clean.push(p);
-      });
+      byPlainId[normalName(id)] = id;                                    // files without <channel> use names as ids
+      var clean = repair(shows[id]);
       if (clean.length) shows[id] = clean; else delete shows[id];
     });
-    var byPlainId = dict();                                              // files without <channel> use names as ids
-    Object.keys(shows).forEach(function (id) { byPlainId[normalName(id)] = id; });
     channels.forEach(function (c) {
       var id = trim(c.tvgId).toLowerCase(), found = shows[id] && id ? id : '';
       [c.name, c.alt].forEach(function (n) {
@@ -1516,33 +1644,52 @@ function EpgCollector(channels, now) {
         (nameIds[n] || []).forEach(function (x) { if (!found && shows[x]) found = x; });
       });
       if (!found) found = byPlainId[normalName(c.name) || '-'] || byPlainId[normalName(c.alt) || '-'];
-      if (found) out.push([c.id, found]);
+      if (!found || !shows[found]) return;
+      map.push([String(c.id), found]);
+      mapSize += String(c.id).length + 2 * found.length + 8;
+      if (!used[found]) { used[found] = true; guides.push(found); }
     });
-    // Until the answer fits a TV, give up descriptions: first those far ahead, then the length.
-    [[400, 40], [400, 12], [200, 12], [200, 6], [100, 6], [100, 3], [0, 0]].some(function (step) {
-      var max = step[0], until = now + step[1] * 3600000;
-      limit = max;
-      json = dict();
-      total = 0;
-      out.forEach(function (pair) {
-        var id = pair[1];
-        if (!json[id]) {
-          json[id] = JSON.stringify(step[1] === 40 ? shows[id] : shows[id].map(function (p) {
-            var d = p[0] > until || p[1] <= now || !max ? '' : p[3];
-            return [p[0], p[1], p[2], d.length > max ? d.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '') + '…' : d, p[4]];
-          }));
+    Object.keys(shows).forEach(function (id) { if (!used[id]) delete shows[id]; });
+
+    // First the descriptions of later programmes go, then the window; now and next lose theirs last of all.
+    FIT.some(function (s) {
+      var size = mapSize, until = now + s.window * 3600000;
+      step = s;
+      guides.forEach(function (id) {
+        var list = shows[id];
+        size += id.length + 16;
+        for (var i = 0; i < list.length && list[i].start < until; i += 1) {
+          size += list[i].base + Math.min(list[i].desc.length, descLimit(list[i], s)) * list[i].wide;
         }
-        total += json[id].length;
       });
-      return total <= LIMITS.epgOutput;
+      return size <= LIMITS.epgOutput * 0.95;
     });
-    shows = dict();
-    size = total;
-    this.outputSize = size;
-    this.descLimit = limit;
-    return out.map(function (pair) { return [String(pair[0]), json[pair[1]]]; });
+    to = now + step.window * 3600000;
+    return {
+      map: map, guides: guides, from: from, to: to,
+      line: function (id) {                                              // once per guide: the memory is given back
+        var rows = [];
+        shows[id].forEach(function (p) {
+          if (p.start >= to) return;
+          var max = descLimit(p, step), d = p.desc;
+          if (d.length > max) d = max ? d.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '') + '…' : '';
+          rows.push([p.start, p.stop, p.title, d, p.category]);
+        });
+        delete shows[id];
+        return JSON.stringify({ k: id, p: rows }) + '\n';
+      }
+    };
   };
 }
+
+// window: hours ahead; near: description length for now and next; desc: for the others, up to `ahead` hours
+var FIT = [
+  { window: 36, near: 400, desc: 400, ahead: 36 }, { window: 36, near: 400, desc: 400, ahead: 12 },
+  { window: 36, near: 400, desc: 200, ahead: 12 }, { window: 36, near: 400, desc: 120, ahead: 6 },
+  { window: 36, near: 400, desc: 0, ahead: 0 }, { window: 24, near: 400, desc: 0, ahead: 0 },
+  { window: 12, near: 400, desc: 0, ahead: 0 }, { window: 6, near: 400, desc: 0, ahead: 0 },
+  { window: 6, near: 200, desc: 0, ahead: 0 }, { window: 6, near: 100, desc: 0, ahead: 0 }, { window: 6, near: 50, desc: 0, ahead: 0 }
+];
 
 function runEpg(job) {
   var collector = new EpgCollector(job.channels, Date.now());
@@ -1551,17 +1698,24 @@ function runEpg(job) {
   function done() {
     if (job.closed) return finish();
     if (!good) { refuse(job.req, job.res, 502, firstError || 'NET'); return finish(); }
-    var parts = collector.finish(), i = 0, res = job.res;
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
-    res.write('{');
+    var guide = collector.finish(), i = 0, m = 0, res = job.res;
+    collector = null;
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
     (function more() {
-      while (i < parts.length) {
-        if (job.closed) return finish();
-        var ok = res.write((i ? ',' : '') + JSON.stringify(parts[i][0]) + ':' + parts[i][1]);
-        i += 1;
-        if (!ok) return res.once('drain', more);
+      if (job.closed) return finish();
+      var text = '', part;
+      while (text.length < 32768 && m < guide.map.length) {
+        part = dict();
+        guide.map.slice(m, m + 500).forEach(function (pair) { part[pair[0]] = pair[1]; });
+        m += 500;
+        text += JSON.stringify({ m: part }) + '\n';
       }
-      res.end('}');
+      while (text.length < 32768 && i < guide.guides.length) { text += guide.line(guide.guides[i]); i += 1; }
+      if (text) {
+        if (res.write(text)) setImmediate(more); else res.once('drain', more);
+        return;
+      }
+      res.end(JSON.stringify({ end: 1, from: guide.from, to: guide.to }) + '\n');   // its absence means a broken answer
       finish();
     })();
   }
@@ -1635,9 +1789,10 @@ function route(req, res) {
       });
       return res.end();
     }
+    if (!tokenAllowed(query.t)) return refuse(req, res, 403, 'TOKEN');
     switch (what) {
       case 'GET /tv/info':
-        return reply(res, 200, { app: 'homebox', ip: lanAddress(), port: state.port, key: state.key, version: VERSION, boot: state.boot },
+        return reply(res, 200, { app: 'homebox', ip: lanAddress(), port: state.port, key: state.key, version: VERSION, boot: state.boot, guarded: state.guarded },
           { 'Access-Control-Allow-Origin': '*' });
       case 'GET /tv/poll': return tvPoll(req, res, query);
       case 'GET /tv/text': return tvText(req, res, query);
@@ -1712,7 +1867,7 @@ function onStart(callback) {
   watchIdle();
 }
 
-function onRequest() { if (!state) onStart(); }
+function onRequest() { if (!state) onStart(); takeToken(); }
 
 function onStop() {
   if (!state) return;
@@ -1726,7 +1881,7 @@ function onStop() {
 }
 
 if (hostModule && hostModule.exports) {
-  hostModule.exports.onStart = function () { onStart(); };
+  hostModule.exports.onStart = function () { onStart(); takeToken(); };
   hostModule.exports.onRequest = onRequest;
   hostModule.exports.onStop = onStop;
   hostModule.exports.internals = {
