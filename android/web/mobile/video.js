@@ -28,6 +28,10 @@
     V.mBody = M.btn(m, 'mini-b', null, { k: 'expand' }, function () { V.full(true); }); V.mName = el('span', 'mini-n', V.mBody); V.mNow = el('span', 'mini-p', V.mBody);
     V.mPrev = M.btn(m, 'ib', 'chevl', { k: 'prev' }, function () { V.step(-1); }); V.mNext = M.btn(m, 'ib', 'chev', { k: 'nextCh' }, function () { V.step(1); });
     m.addEventListener('click', function (e) { if (V.slot.contains(e.target)) V.full(true); });
+    /* search and favourites: what is on, right under the wide picture */
+    var w = V.wbar = el('div', 'wbar', M.side); V.wBody = M.btn(w, 'wb-b', null, t('guide'), function () { if (V.ch) M.guide(V.ch); }); V.wName = el('span', 'wb-n', V.wBody); V.wNow = el('span', 'wb-p', V.wBody);
+    V.wPrev = M.btn(w, 'ib', 'chevl', { k: 'prev' }, function () { V.step(-1); }); V.wNext = M.btn(w, 'ib', 'chev', { k: 'nextCh' }, function () { V.step(1); });
+    V.wProg = el('div', 'wprog', V.edge); V.wBar = el('i', '', V.wProg);
     V.buildInfo();
   };
 
@@ -52,10 +56,20 @@
     ui.cls(V.infoEl, 'solo', !l);
     ui.text(V.nbL.label, l ? l.name : ''); ui.text(V.nbR.label, r ? r.name : ''); M.aria(V.nbL, l ? t('prev') + ': ' + l.name : ''); M.aria(V.nbR, r ? t('nextCh') + ': ' + r.name : '');
     ui.text(V.mName, ch.name); ui.text(V.mNow, p ? p.title : ch.group || ''); V.mTile.set(ch);
+    ui.text(V.wName, ch.name); ui.text(V.wNow, p ? p.title : ch.group || t('channelNo', { n: ch.num })); M.aria(V.wBody, M.say(ch, p)); ui.cls(V.wPrev, 'gone', !l); ui.cls(V.wNext, 'gone', !r);
+    ui.cls(V.wProg, 'gone', !p); if (p) ui.scaleX(V.wBar, (n - p.start) / (p.stop - p.start));
   };
   /* what a screen reader says about the description block */
   M.say = function (ch, p) { return t('guide') + ', ' + ch.name + ': ' + (p ? p.title + ', ' + HB.i18n.span(p) + ', ' + HB.i18n.left(p.stop - Date.now()) + '. ' + (p.desc || t('noDesc')) : t('noGuide')); };
   V.near = function (o) { var l = V.ctx.list, n = l.length; return n < 2 ? null : l[(((V.ctx.index + o) % n) + n) % n]; };
+
+  /* In search and favourites the neighbours are the channels of the visible list: a swipe goes through what was found.
+     A channel that is not in the list stands before its first and after its last one. */
+  V.rebase = function () {
+    var l = M.lists.shownList(); if (!l || !V.ch) return; var a = l.items, i = a.indexOf(V.ch);
+    if (i >= 0) V.ctx = { list: a, index: i }; else if (M.tab !== 'channels') V.ctx = { list: [V.ch].concat(a), index: 0 };
+    if (!V.moving) V.paint(); V.paintInfo();
+  };
 
   /* ---------- choosing a channel ---------- */
   V.set = function (list, i, play) {
@@ -68,19 +82,19 @@
   };
   V.halt = function () { try { HB.player.stop(); } catch (e) {} V.state = 'idle'; V.info = {}; };
   V.start = function () {
-    var ch = V.ch; if (!ch) return; V.state = 'loading'; V.info = {}; V.paused = false;
+    var ch = V.ch; if (!ch) return; V.state = 'loading'; V.info = {}; V.paused = false; M.widen();
     clearTimeout(V.rt); V.rt = setTimeout(function () { if (V.ch === ch) { HB.store.pushRecent(ch.id); if (M.recentChanged) M.recentChanged(); } }, 4000);
     V.place(0); try { HB.player.play(ch, V.rect); } catch (e) { V.state = 'error'; } V.paint();
   };
   V.save = function () { clearTimeout(V.sv); if (D.playlist && V.ch) { HB.store.set('lastChannel:' + D.playlist.id, V.ch.id); HB.store.set('lastGroup:' + D.playlist.id, M.lists ? M.lists.group : '*all'); } };
   V.tap = function () { if (!V.ch) return; if (V.state === 'idle' || V.state === 'error') V.start(); else V.full(true); };
-  V.full = function (on) { if (on && V.ch && (V.state === 'idle' || V.state === 'error')) V.start(); M.full.set(on); };
+  V.full = function (on) { if (on && document.activeElement === M.lists.q) M.lists.q.blur(); if (on && V.ch && (V.state === 'idle' || V.state === 'error')) V.start(); M.full.set(on); };
   /* Zapping by swipe or button. The stream waits a moment, so flipping quickly through five channels opens only the last. */
   V.step = function (d, slid) {
     if (V.ctx.list.length < 2) return;
     var go = function () {
       var n = V.ctx.list.length, i = (((V.ctx.index + d) % n) + n) % n;
-      V.ctx.index = i; V.ch = V.ctx.list[i]; V.halt(); V.state = 'loading'; V.paint(); V.paintInfo(); M.marks(true); if (M.full.on) M.full.paint();
+      V.ctx.index = i; V.ch = V.ctx.list[i]; V.halt(); V.state = 'loading'; if (M.tab !== 'channels') V.rebase(); V.paint(); V.paintInfo(); M.marks(true); if (M.full.on) M.full.paint();
       clearTimeout(V.tm); V.tm = setTimeout(V.start, 350); clearTimeout(V.sv); V.sv = setTimeout(V.save, 1000); V.flash();
     };
     if (slid || !V.stageOn()) return go();
@@ -90,6 +104,7 @@
 
   /* ---------- drawing ---------- */
   V.paint = function () {
+    M.widen();
     var live = V.state === 'playing' && !V.moving, err = V.state === 'error', a = V.info && V.info.attempt;
     V.cards.forEach(function (c) {
       var ch = c.off ? V.near(c.off) : V.ch; ui.cls(c.el, 'void', !ch); if (!ch) return;
@@ -106,7 +121,7 @@
   };
   /* The name over the picture, when the description has been scrolled away. */
   V.flash = function () {
-    if (!V.stageOn() || M.split || !M.lists.scrolled()) return ui.cls(V.cap, 'show', false);
+    if (!V.stageOn() || M.split || M.wide || !M.lists.scrolled()) return ui.cls(V.cap, 'show', false);
     var p = ui.now(V.ch); ui.text(V.capN, V.ch.name); ui.text(V.capP, p ? p.title : ''); ui.cls(V.cap, 'show', true);
     clearTimeout(V.ct); V.ct = setTimeout(function () { ui.cls(V.cap, 'show', false); }, 3200);
   };
@@ -120,7 +135,7 @@
   };
   V.swipe = function (host) {
     var x0, y0, t0, on = null, dx = 0;
-    host.addEventListener('touchstart', function (e) { if (e.touches.length > 1 || V.ctx.list.length < 2) { x0 = null; return; } if (V.anim) V.anim(); x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); on = null; dx = 0; }, { passive: true });
+    host.addEventListener('touchstart', function (e) { if (e.touches.length > 1 || V.ctx.list.length < 2 || (M.wide && M.typing)) { x0 = null; return; } if (V.anim) V.anim(); x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); on = null; dx = 0; }, { passive: true });
     host.addEventListener('touchmove', function (e) {
       if (x0 === null || x0 === undefined || on === false) return;
       dx = e.touches[0].clientX - x0; var dy = e.touches[0].clientY - y0;
@@ -138,17 +153,18 @@
   };
 
   /* ---------- where the picture is ---------- */
-  V.stageOn = function () { return !M.full.on && (M.split || M.tab === 'channels' || M.tab === 'fav'); };
+  V.stageOn = function () { return !M.full.on && (M.split || M.tab === 'channels' || M.wide); };
   V.layout = function () {
-    var W = M.side.clientWidth || M.app.clientWidth, peek = Math.max(34, Math.round(W * 0.09)), h = window.innerHeight, w = Math.min(W - peek * 2, M.split ? Math.round((h - 150) * 16 / 9) : Math.round(h * 0.42 * 16 / 9), 900);
-    V.w = Math.max(200, w); V.h = Math.round(V.w * 9 / 16); V.x = Math.round((W - V.w) / 2);
-    V.stage.style.height = V.h + 22 + 'px';
+    var W = M.side.clientWidth || M.app.clientWidth, peek = Math.max(34, Math.round(W * 0.09)), h = window.innerHeight, w = Math.min(W - peek * 2, M.split ? Math.round((h - 150) * 16 / 9) : Math.round(h * 0.42 * 16 / 9), 900), small = M.wide && M.typing;
+    /* search and favourites: edge to edge; small beside the name while the keyboard is open */
+    V.w = small ? 160 : M.wide ? Math.min(W, Math.round(h * 0.4 * 16 / 9)) : Math.max(200, w); V.h = Math.round(V.w * 9 / 16); V.x = small ? 12 : Math.round((W - V.w) / 2);
+    V.stage.style.height = V.h + (small ? 16 : M.wide ? 0 : 22) + 'px';
     [V.frame, V.edge].forEach(function (e) { e.style.width = V.w + 'px'; e.style.height = V.h + 'px'; e.style.left = V.x + 'px'; });
     V.cards.forEach(function (c) { c.el.style.width = V.w + 'px'; c.el.style.height = V.h + 'px'; c.el.style.left = V.x + c.off * (V.w + GAP) + 'px'; });
   };
   V.place = function (ms) {
     var slot = null, r, rad = 0, where;
-    if (M.full.on) where = 'full'; else if (V.stageOn()) { where = 'stage'; slot = V.frame; rad = 18; } else if (V.ch && !M.addOpen() && V.mini.offsetParent) { where = 'mini'; slot = V.slot; rad = 8; } else where = 'none';
+    if (M.full.on) where = 'full'; else if (V.stageOn()) { where = M.wide ? 'wide' : 'stage'; slot = V.frame; rad = M.wide ? (M.typing ? 12 : 0) : 18; } else if (V.ch && !M.addOpen() && V.mini.offsetParent) { where = 'mini'; slot = V.slot; rad = 8; } else where = 'none';
     if (slot) { var b = slot.getBoundingClientRect(); r = { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) }; }
     else r = { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
     r.radius = rad; r.ms = where !== V.where && ms !== 0 ? 220 : 0;

@@ -18,7 +18,7 @@
   function choose(list, i) {
     if (L.edit) return; var ch = list[i]; if (!ch) return;
     if (V.ch && V.ch.id === ch.id && V.state !== 'idle' && V.state !== 'error') { V.ctx = { list: list, index: i }; V.paint(); V.paintInfo(); return V.full(true); }
-    V.set(list, i, true); V.flash();
+    V.set(list, i, true); V.flash(); if (M.wide) M.marks(true);
   }
   function menu(list, i) {
     var ch = list[i], f = HB.store.isFavorite(ch.id), inFav = L.tab === 'fav' && list === L.list.items, ids = list.map(function (c) { return c.id; });
@@ -48,7 +48,7 @@
     var s = L.sEl = el('div', 'view search', M.main), box = el('div', 'sbox', s), ss = L.ssc = el('div', 'scroll', s);
     ui.icon('search', box); L.q = el('input', 's-in', box); L.q.type = 'search'; L.q.setAttribute('enterkeyhint', 'search'); L.q.autocomplete = 'off'; L.q.spellcheck = false; L.q.setAttribute('autocapitalize', 'off');
     L.qx = M.btn(box, 'ib gone', 'close', { k: 'clearField' }, function () { L.q.value = ''; L.run(); L.q.focus(); });
-    L.sHead = el('div', 'res-h', ss); L.sEmpty = el('div', 'empty', ss); ui.icon('search', el('div', 'e-ico', L.sEmpty)); L.sT = el('div', 'e-t', L.sEmpty); L.sP = el('div', 'e-p', L.sEmpty);
+    L.sHead = el('div', 'res-h', ss); L.sCnt = el('span', 's-cnt'); box.insertBefore(L.sCnt, L.qx); L.sCnt.setAttribute('role', 'status'); L.sEmpty = el('div', 'empty', ss); ui.icon('search', el('div', 'e-ico', L.sEmpty)); L.sT = el('div', 'e-t', L.sEmpty); L.sP = el('div', 'e-p', L.sEmpty);
     L.res = new M.List(el('div', '', ss), { scroller: ss, create: create, bind: bind, tap: function (i) { L.q.blur(); choose(L.res.items, i); }, long: function (i) { L.q.blur(); menu(L.res.items, i); }, bubble: function (ch) { return ch ? ch.name : ''; } });
     ss.addEventListener('scroll', function () { if (M.tab === 'search') L.sKeep = ss.scrollTop; }, { passive: true });
     L.q.addEventListener('input', function () { L.run(); }); L.q.addEventListener('keydown', function (e) { if (e.keyCode === 13) L.q.blur(); });
@@ -64,9 +64,12 @@
   /* the light plate moves to the new channel; after a swipe the list follows if it is what the eye sees */
   M.marks = function (follow) {
     L.list.refresh(); L.res.refresh();
+    var sl = M.wide && follow && L.shownList(); if (sl && V.ctx.list === sl.items) return sl.show(V.ctx.index, sl === L.list ? L.head.offsetHeight : 0);
     if (follow && L.scrolled() && V.ctx.list === L.list.items) L.list.show(V.ctx.index, L.head.offsetHeight);
   };
-  L.scrolled = function () { return L.sc.scrollTop > (V.infoEl.parentNode === L.sc ? V.infoEl.offsetHeight - 40 : 40); };
+  L.scrolled = function () { return L.sc.scrollTop > (V.infoEl.parentNode === L.sc && V.infoEl.offsetHeight ? V.infoEl.offsetHeight - 40 : M.tab === 'fav' ? 4 : 40); };
+  /* the list on the screen */
+  L.shownList = function () { return M.tab === 'search' ? L.res : M.tab === 'playlists' ? null : L.list; };
 
   /* ---------- groups ---------- */
   L.sections = function () { return D.sections().filter(function (g) { return g.key !== '*fav'; }).sort(function (a, b) { return (a.key === '*all' ? 0 : a.key === '*recent' ? 1 : 2) - (b.key === '*all' ? 0 : b.key === '*recent' ? 1 : 2); }); };
@@ -104,12 +107,12 @@
   L.fresh = function () { L.pos = Object.create(null); L.shown = null; L.q.value = ''; L.setEdit(false); L.fillChips(); L.fill(); L.sc.scrollTop = 0; L.run(); };
   L.enter = function (tab) {
     L.sTop = L.sKeep;
-    if (L.tab !== tab && (tab === 'fav' || tab === 'channels')) { L.keep(); L.setEdit(false); L.tab = tab; ui.cls(L.chipsBox, 'gone', tab === 'fav'); ui.cls(L.favHead, 'gone', tab !== 'fav'); L.fill(); }
+    if (L.tab !== tab && (tab === 'fav' || tab === 'channels')) { L.setEdit(false); L.tab = tab; ui.cls(L.chipsBox, 'gone', tab === 'fav'); ui.cls(L.favHead, 'gone', tab !== 'fav'); L.fill(); }
     L.list.draw(); if (tab === 'search') { if (L.q.value.trim()) L.res.draw(); else L.run(true); L.ssc.scrollTop = L.sTop || 0; L.res.draw(); }
   };
   L.favChanged = function () {
     if (L.quiet) return;
-    if (L.tab === 'fav' && L.shown === '*fav') { var st = L.sc.scrollTop, items = D.list('*fav'); if (V.ctx.list === L.list.items && V.ch) { var i = items.indexOf(V.ch); if (i >= 0) V.ctx = { list: items, index: i }; } L.fill(); L.sc.scrollTop = st; if (items.length < 2) L.setEdit(false); }
+    if (L.tab === 'fav' && L.shown === '*fav') { var st = L.sc.scrollTop, items = D.list('*fav'); if (V.ctx.list === L.list.items && V.ch) { var i = items.indexOf(V.ch); if (i >= 0) V.ctx = { list: items, index: i }; } L.fill(); L.sc.scrollTop = st; if (items.length < 2) L.setEdit(false); if (M.tab === 'fav') V.rebase(); }
     L.list.refresh(); L.res.refresh(); V.iHeart.set(V.ch); if (M.full.on) M.full.paint();
   };
 
@@ -143,7 +146,7 @@
   L.run = function (keep) {
     var q = L.q.value.trim(), l = q ? HB.search.query(q, 300) : D.list('*recent'); ui.cls(L.qx, 'gone', !L.q.value);
     L.res.set(l); if (!keep) L.ssc.scrollTop = L.sTop = L.sKeep = 0; L.res.draw();
-    ui.text(L.sHead, !l.length ? '' : q ? t('found', { n: l.length >= 300 ? '300+' : l.length }) : t('recentHere'));
+    ui.text(L.sHead, !l.length || q ? '' : t('recentHere')); ui.text(L.sCnt, !q || !l.length ? '' : l.length >= 300 ? '300+' : HB.i18n.channels(l.length)); if (M.tab === 'search') V.rebase();
     ui.cls(L.sEmpty, 'show', !l.length); ui.text(L.sT, t(q ? 'nothing' : 'emptySearch')); ui.text(L.sP, t(q ? 'nothingText' : 'startSearchText'));
   };
 })();

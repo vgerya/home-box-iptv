@@ -21,11 +21,19 @@
 
   M.go = function (tab, tapped) {
     if (tapped && tab === M.tab) { var sc = tab === 'search' ? M.lists.ssc : tab === 'playlists' ? M.setup.sc : M.lists.sc; if (sc.scrollTo) { try { sc.scrollTo({ top: 0, behavior: sc.scrollTop < 4000 ? 'smooth' : 'auto' }); } catch (e) { sc.scrollTop = 0; } } if (tab === 'search') M.lists.q.focus(); return; }
-    M.tab = tab; M.app.setAttribute('data-tab', tab); TABS.forEach(function (x) { var on = x[0] === tab; ui.cls(M.tabs[x[0]], 'on', on); if (on) M.tabs[x[0]].setAttribute('aria-current', 'page'); else M.tabs[x[0]].removeAttribute('aria-current'); });
-    M.lists.enter(tab); if (tab === 'playlists') M.setup.fill(); if (tab === 'search' && tapped && !M.lists.q.value) M.lists.q.focus(); V.place();
+    if (M.tab === 'channels' || M.tab === 'fav') M.lists.keep();
+    M.tab = tab; M.app.setAttribute('data-tab', tab); M.widen(true); TABS.forEach(function (x) { var on = x[0] === tab; ui.cls(M.tabs[x[0]], 'on', on); if (on) M.tabs[x[0]].setAttribute('aria-current', 'page'); else M.tabs[x[0]].removeAttribute('aria-current'); });
+    M.lists.enter(tab); if (tab === 'playlists') M.setup.fill(); if (tab === 'search' && tapped && !M.lists.q.value) M.lists.q.focus(); V.rebase(); V.place();
   };
 
   /* ---------- layout ---------- */
+  /* Search and favourites while something is on: the picture on top from edge to edge, the list under it.
+     With nothing on, the list has the whole screen. */
+  M.widen = function (quiet) {
+    var on = !M.split && !!V.ch && V.state !== 'idle' && (M.tab === 'search' || M.tab === 'fav') && !(M.typing && M.cramped), k = on + '|' + !!M.typing;
+    if (k === M.wideKey) return; M.wideKey = k; M.wide = on; ui.cls(M.app, 'wide', on); V.layout(); if (quiet) return;
+    [M.lists.list, M.lists.res].forEach(function (l) { if (l) l.draw(); }); V.place();
+  };
   var tall = 0, lastW = 0;
   /* WebView may enlarge texts by itself (textZoom): then only the rows have to become taller */
   function zoom() { var p = el('span', '', M.app, 'x'), r; p.style.cssText = 'position:absolute;visibility:hidden;font-size:100px;line-height:1;display:block'; r = p.offsetHeight / 100; M.app.removeChild(p); return r > 0.5 && r < 3 ? r : 1; }
@@ -37,7 +45,7 @@
     var act = document.activeElement, field = !!act && /^(INPUT|TEXTAREA)$/.test(act.tagName), typing = !!M.kb || (h < tall * 0.8 && field), side = w > h && h < 560, land = w > h && !typing;
     if (typing) land = M.split; st.fontSize = 16 * fs + 'px'; M.rowH = Math.round(68 * Math.max(1, fs * z));
     ['top', 'bottom', 'left', 'right'].forEach(function (k) { if (s[k] !== undefined) st.setProperty('--s' + k.charAt(0), s[k] + 'px'); });
-    M.split = land && w >= 560; ui.cls(M.app, 'split', M.split); ui.cls(M.app, 'typing', typing); ui.cls(M.app, 'low', h < 480); ui.cls(M.app, 'tiny', h < 390); ui.cls(M.app, 'cramped', h - (M.kb || 0) - (+s.top || 0) < 380);
+    M.split = land && w >= 560; ui.cls(M.app, 'split', M.split); ui.cls(M.app, 'typing', typing); ui.cls(M.app, 'low', h < 480); ui.cls(M.app, 'tiny', h < 390); M.typing = typing; M.cramped = h - (M.kb || 0) - (+s.top || 0) < 380; ui.cls(M.app, 'cramped', M.cramped); M.widen(true);
     var home = M.split ? M.sideBody : M.lists.sc; if (V.infoEl.parentNode !== home) home.insertBefore(V.infoEl, home.firstChild);
     /* turning a phone on its side while watching opens the full picture, turning it back closes it */
     var phone = land && h < 560; if (phone && !M.wasPhone && V.ch && V.state !== 'idle' && !M.addOpen() && !field) M.full.set(true, true); else if (!phone && M.wasPhone && M.full.on && !typing) M.full.set(false);
