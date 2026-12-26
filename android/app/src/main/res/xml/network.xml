@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- raw/roots: certificate authorities that Android 7 does not know yet (Let's Encrypt, Google) -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/roots" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

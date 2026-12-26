@@ -1,5 +1,5 @@
 /* A stand-in for the Android app in a desktop browser: load it before every other script (dev/serve.js does).
- * ?mode=tv|touch  ?safe=1 shows a phone with a notch and a gesture bar.
+ * ?mode=tv|touch  ?font=1.3  ?safe=1 shows a phone with a notch and a gesture bar.
  * The "video" is a drawn canvas under the page. Channel addresses with "fail", "drop", "slow" behave like that.
  * From a test or the console: HBMock.back(), .share('http://...'), .shareFile(text,name), .key('chup'), .pip(true),
  * .phone({type:'add',...}), .pauseFromSystem(), .calls (list of what the page asked for), .rect */
@@ -81,7 +81,7 @@
   }
 
   var api = {
-    info: function () { return JSON.stringify({ mode: mode, sdk: 35, version: 'mock', lang: navigator.language, pip: mode === 'touch', safe: safe }); },
+    info: function () { return JSON.stringify({ mode: mode, sdk: 35, version: 'mock', lang: navigator.language, pip: mode === 'touch', fontScale: +q.get('font') || 1, safe: safe }); },
     ready: function () {},
     play: function (s) {
       var o = JSON.parse(s), k;

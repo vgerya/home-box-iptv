@@ -3,7 +3,8 @@
  * Nothing here runs unless window.HBNative exists (the app, or dev/native-mock.js in a desktop browser).
  *
  * HB.native
- *   .info            {mode:'tv'|'touch', sdk, version, lang, pip:boolean, safe:{top,bottom,left,right}} CSS px, kept up to date
+ *   .info            {mode:'tv'|'touch', sdk, version, lang, pip:boolean, fontScale:0.85..1.3, safe:{top,bottom,left,right}} CSS px, kept up to date
+ *                    (when fontScale changes the window gets a 'resize' event)
  *   .on(event, cb)   -> function that unsubscribes. Events:
  *       'back'       the system Back. Return true when handled; when nobody does, the app closes (TV: Back goes to the TV UI).
  *       'safe'       {top,bottom,left,right, keyboard} the insets changed (rotation, keyboard height)
@@ -314,6 +315,7 @@
     if (evt === 'player') return playerEvent(d);
     if (evt === 'net' || evt === 'epg') return settle(d.reqId, d);
     if (evt === 'link') return linkEvent(d);
+    if (evt === 'font') { info.fontScale = d.fontScale; root.dispatchEvent(new Event('resize')); return null; }
     if (evt === 'safe') info.safe = { top: d.top, bottom: d.bottom, left: d.left, right: d.right };
     if (evt === 'key' && !emit('key', d)) { if (tv) type(d); return null; }
     if (evt === 'key') return null;

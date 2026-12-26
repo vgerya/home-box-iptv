@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="page_failed">Приложение не смогло запуститься. Обновите Android System WebView и попробуйте ещё раз.</string>
+</resources>
