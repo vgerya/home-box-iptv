@@ -1,0 +1,5 @@
+#EXTM3U url-tvg="http://127.0.0.1:9100/epg.xml.gz"
+#EXTINF:-1 tvg-id="demo1" tvg-logo="" group-title="Новости",Первый городской HD
+http://127.0.0.1:9100/s/1.m3u8
+#EXTINF:-1 tvg-id="demo2" group-title="Кино, сериалы",Кино Зал
+http://127.0.0.1:9100/s/2.m3u8

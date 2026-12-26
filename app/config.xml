@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
+        id="http://homebox.iptv/HomeBoxIPTV" version="1.0.0" viewmodes="maximized">
+    <!-- The first 10 characters of the ids are the package id. The app and the service must share it. -->
+    <tizen:application id="HmBoxIPTV1.HomeBoxIPTV" package="HmBoxIPTV1" required_version="4.0"/>
+    <name>Home Box IPTV</name>
+    <description>IPTV player for your own playlists</description>
+    <icon src="icon.png"/>
+    <content src="index.html"/>
+
+    <feature name="http://tizen.org/feature/screen.size.all"/>
+    <!-- http://tizen.org/feature/web.service is NOT declared on purpose: declaring it hides the app in the store
+         from sets without web services. There the app still works, only adding from the phone is missing. -->
+
+    <!-- Playlists, logos and streams come from any host, often plain http. -->
+    <access origin="*" subdomains="true"/>
+    <tizen:allow-mixed-content>true</tizen:allow-mixed-content>
+    <!-- Media, images and requests: any host. Scripts: only from the package and the TV itself (webapis.js is file:). -->
+    <tizen:content-security-policy>default-src * 'self' file: data: blob: 'unsafe-inline'; script-src 'self' file: 'unsafe-inline'; object-src *</tizen:content-security-policy>
+
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
+
+    <tizen:profile name="tv-samsung"/>
+
+    <!-- No type attribute: apps whose service is known to start on Tizen 5.5-10 leave it out. -->
+    <tizen:service id="HmBoxIPTV1.Service" auto-restart="false" on-boot="false">
+        <tizen:content src="service/service.js"/>
+        <tizen:name>Home Box IPTV service</tizen:name>
+        <tizen:description>Receives playlists from the phone and loads the TV guide</tizen:description>
+    </tizen:service>
+
+    <!-- Do not start the app in advance, before the user opens it. -->
+    <tizen:metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="false"/>
+    <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+</widget>

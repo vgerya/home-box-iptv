@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d1426">
+<meta name="format-detection" content="telephone=no">
+<title>Home Box IPTV</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--room:#1d1426;--panel:#2a1e36;--raised:#3a2b49;--line:#4b3a5c;--text:#f6eefb;--muted:#b9a7c7;--lamp:#ffb14a;--focus:#fff3df;--heart:#ff6b7d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%;background:var(--room)}
+body{margin:0;background:var(--room);color:var(--text);font:17px/1.45 -apple-system,"SamsungOne",Roboto,"Segoe UI",sans-serif;min-height:100vh}
+[hidden]{display:none!important}
+.page{max-width:520px;margin:0 auto;padding:14px 20px 40px;padding-top:calc(14px + env(safe-area-inset-top));padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+button,input,textarea{font:inherit;color:inherit;margin:0}
+button{padding:0;border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible,.file:focus-within{outline:3px solid var(--lamp);outline-offset:2px}
+header{display:flex;align-items:center;justify-content:space-between;height:44px}
+.brand{font-weight:700;font-size:18px;letter-spacing:-.01em}
+#lang{color:var(--muted);min-width:44px;height:44px;text-align:right;font-size:15px}
+
+/* the TV: a lit window in a dark room */
+.tv{position:relative;margin:8px 0 34px}
+.screen{position:relative;overflow:hidden;min-height:168px;padding:22px 22px 24px;border-radius:14px;background:var(--panel);border:2px solid var(--line);display:flex;flex-direction:column;justify-content:flex-end;transition:border-color .4s,box-shadow .4s}
+.tv:after{content:"";position:absolute;left:50%;bottom:-12px;width:96px;height:4px;margin-left:-48px;border-radius:2px;background:var(--line)}
+.tv.lit .screen{border-color:#8d6a4b;box-shadow:0 0 44px rgba(255,177,74,.15)}
+.tv.done .screen{border-color:var(--lamp);box-shadow:0 0 64px rgba(255,177,74,.32)}
+.tv.bad .screen{border-color:var(--heart)}
+.big{font-size:26px;line-height:1.18;font-weight:700;letter-spacing:-.015em;overflow-wrap:break-word}
+.tv.done .big{font-size:38px;color:var(--lamp)}
+.small{margin-top:8px;color:var(--muted);overflow-wrap:break-word}
+.bar{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--raised);overflow:hidden}
+.bar i{display:block;height:100%;width:100%;background:var(--lamp);transform-origin:0 50%;transform:scaleX(0);transition:transform .2s}
+.bar.run i{width:40%;transform:none;animation:run 1.3s ease-in-out infinite}
+@keyframes run{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+
+.tabs{display:flex;background:var(--panel);border-radius:14px;padding:4px;margin-bottom:18px}
+.tabs button{flex:1;height:46px;border-radius:11px;color:var(--muted);font-weight:600}
+.tabs button[aria-selected=true]{background:var(--raised);color:var(--text)}
+.field{display:block;margin-bottom:14px}
+.field span{display:block;margin-bottom:6px;color:var(--muted);font-size:15px}
+.field input,.field textarea{display:block;width:100%;min-height:56px;padding:14px 16px;border-radius:12px;border:2px solid var(--line);background:var(--panel);outline:0;-webkit-appearance:none;appearance:none}
+.field textarea{resize:none;height:112px;line-height:1.4;overflow-wrap:break-word}
+.field input:focus,.field textarea:focus{border-color:var(--lamp)}
+::placeholder{color:#8f7ea0;opacity:1}
+.hint{margin:-4px 0 14px;font-size:15px;color:var(--muted);overflow-wrap:break-word}
+.hint:empty{display:none}
+.hint.good{color:var(--lamp)}
+.hint.wrong{color:var(--heart)}
+.main{display:block;width:100%;min-height:60px;padding:12px 16px;border-radius:14px;background:var(--focus);color:var(--room);font-weight:700;font-size:18px}
+.main:active{transform:scale(.985)}
+.main:disabled{background:var(--raised);color:var(--muted)}
+.more{display:block;width:100%;min-height:48px;margin:0 0 6px;text-align:left;color:var(--muted);font-size:16px}
+.more b{font-weight:400;border-bottom:1px solid var(--line);padding-bottom:2px}
+.file{display:flex;flex-direction:column;justify-content:center;min-height:128px;margin-bottom:14px;padding:18px;border-radius:14px;border:2px dashed var(--line);background:var(--panel);text-align:center;position:relative;overflow-wrap:anywhere}
+.file input{position:absolute;top:0;left:0;width:100%;height:100%;opacity:0}
+.file strong{font-size:18px}
+.file span{color:var(--muted);font-size:15px;margin-top:4px}
+
+h2{font-size:20px;margin:38px 0 4px;letter-spacing:-.01em}
+.item{padding:14px 0 10px;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.item .name{font-weight:600;overflow-wrap:break-word}
+.item .about{color:var(--muted);font-size:15px;overflow-wrap:break-word}
+.acts{display:flex;margin-top:4px}
+.acts button{min-height:44px;margin-right:24px;color:var(--muted);font-size:16px}
+.acts .go{color:var(--text);font-weight:600}
+.acts .del{color:var(--heart);font-weight:600}
+.item input{width:100%;height:52px;margin-top:4px;padding:0 14px;border-radius:12px;border:2px solid var(--lamp);background:var(--panel);outline:0}
+
+.gate h1{font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:48px 0 12px}
+.gate p{margin:0 0 26px;color:var(--muted)}
+.gate input{text-align:center;font-size:32px;letter-spacing:.24em;padding-left:.24em;height:76px;font-weight:600;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}.bar.run i{animation-duration:4s}}
+</style>
+</head>
+<body>
+<div class="page">
+  <header><div class="brand">Home Box IPTV</div><button id="lang" type="button"></button></header>
+
+  <main id="gate" class="gate" hidden>
+    <h1 id="gateTitle"></h1>
+    <p id="gateText"></p>
+    <form id="gateForm" novalidate>
+      <label class="field"><span data-t="code"></span><input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></label>
+      <button class="main" type="submit" data-t="enter"></button>
+    </form>
+  </main>
+
+  <main id="app" hidden>
+    <div class="tv" id="tv"><div class="screen" role="status" aria-live="polite">
+      <div class="big" id="big"></div><div class="small" id="small"></div>
+      <div class="bar" id="bar" hidden><i id="barFill"></i></div>
+    </div></div>
+
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-link" data-tab="link" data-t="tabLink"></button>
+      <button type="button" role="tab" id="tab-login" data-tab="login" data-t="tabLogin"></button>
+      <button type="button" role="tab" id="tab-file" data-tab="file" data-t="tabFile"></button>
+    </div>
+
+    <form id="form" novalidate>
+      <section data-panel="link" role="tabpanel" aria-labelledby="tab-link">
+        <label class="field"><span data-t="linkLabel"></span>
+          <textarea id="url" data-p="linkPlace" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea></label>
+        <p class="hint" id="urlHint"></p>
+      </section>
+      <section data-panel="login" role="tabpanel" aria-labelledby="tab-login" hidden>
+        <label class="field"><span data-t="server"></span><input id="server" type="text" inputmode="url" placeholder="http://tv.example.com:8080" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span data-t="user"></span><input id="user" type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span data-t="pass"></span><input id="pass" type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
+        <p class="hint" id="loginHint"></p>
+      </section>
+      <section data-panel="file" role="tabpanel" aria-labelledby="tab-file" hidden>
+        <label class="file"><strong id="fileName"></strong><span id="fileInfo"></span><input id="file" type="file"></label>
+        <p class="hint" id="fileHint"></p>
+      </section>
+      <button type="button" class="more" id="more" aria-expanded="false"><b data-t="more"></b></button>
+      <div id="extra" hidden>
+        <label class="field"><span data-t="name"></span><input id="name" type="text" maxlength="80" data-p="namePlace" autocomplete="off"></label>
+        <label class="field" id="epgField"><span data-t="epg"></span><input id="epg" type="text" inputmode="url" data-p="epgPlace" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <button class="main" id="send" type="submit" data-t="send"></button>
+    </form>
+
+    <section id="listBox" hidden><h2 data-t="onTv"></h2><div id="list"></div></section>
+  </main>
+</div>
+<script>
+(function () {
+'use strict';
+/*SHARED*/
+
+var TEXT = {
+ru: {
+  other: 'English', code: 'Код с экрана телевизора', enter: 'Продолжить',
+  gateTitle: 'Введите код с телевизора', gateText: 'Шесть цифр рядом с QR-кодом. Или наведите камеру на QR-код, тогда вводить ничего не нужно.',
+  oldTitle: 'Код больше не подходит', oldText: 'Телевизор выдаёт новый код при каждом запуске. Отсканируйте QR-код на экране ещё раз или введите новые цифры.',
+  lockTitle: 'Слишком много попыток', lockText: 'Подождите {n} мин и отсканируйте QR-код на телевизоре ещё раз.',
+  tabLink: 'Ссылка', tabLogin: 'Логин', tabFile: 'Файл',
+  linkLabel: 'Ссылка на плейлист', linkPlace: 'Вставьте ссылку или всё сообщение от провайдера',
+  server: 'Адрес сервера', user: 'Логин', pass: 'Пароль',
+  more: 'Название и программа передач', name: 'Название плейлиста', namePlace: 'Например, Домашний', epg: 'Ссылка на программу передач', epgPlace: 'Обычно не нужна',
+  send: 'Отправить на телевизор', sending: 'Отправляем…',
+  onTv: 'Плейлисты на телевизоре', rename: 'Переименовать', remove: 'Удалить', save: 'Сохранить', cancel: 'Отмена',
+  sure: 'Удалить с телевизора?', fromFile: 'из файла',
+  find: 'Ищем телевизор', findSub: 'Это займёт пару секунд',
+  ready: 'Телевизор на связи', readySub: 'Каналы появятся на нём сразу после отправки',
+  off: 'Откройте Home Box IPTV на телевизоре', offSub: 'Приложение сейчас закрыто',
+  offWait: 'Плейлист ждёт. Каналы загрузятся, как только приложение откроется.',
+  lost: 'Нет связи с телевизором', lostSub: 'Телефон и телевизор должны быть в одной сети Wi-Fi, а приложение на телевизоре открыто',
+  up: 'Передаём на телевизор', load: 'Телевизор загружает каналы', loadSub: 'Большой плейлист может занять до минуты',
+  done: 'Готово, уже на телевизоре',
+  gotLink: 'Нашли ссылку: {h}', gotLogin: 'Нашли логин для {h}', noLink: 'В этом тексте нет ссылки',
+  gotText: 'Это сам плейлист, отправим его целиком', filled: 'Заполнили из вашего сообщения. Проверьте и отправляйте.',
+  needLink: 'Вставьте ссылку на плейлист', needLogin: 'Заполните адрес, логин и пароль', badServer: 'Проверьте адрес сервера', needFile: 'Выберите файл плейлиста',
+  pick: 'Выбрать файл', pickSub: 'M3U или M3U8, до 60 МБ', pickOther: 'Нажмите, чтобы выбрать другой',
+  notM3u: 'Это не плейлист: внутри нет списка каналов M3U', tooBig: 'Файл больше 60 МБ, телевизор его не примет', emptyFile: 'Файл пустой',
+  errors: {
+    NET: ['Сервер не отвечает', 'Проверьте адрес в ссылке и интернет на телевизоре'],
+    TLS: ['Сервер не прошёл проверку', 'У сервера проблема с сертификатом. Попробуйте ссылку, которая начинается с http://'],
+    TIMEOUT: ['Сервер отвечает слишком долго', 'Попробуйте отправить ещё раз чуть позже'],
+    HTTP_401: ['Сервер не принял логин', 'Проверьте логин и пароль: важны большие и маленькие буквы'],
+    HTTP_403: ['Сервер запретил доступ', 'Возможно, закончилась подписка или ссылка открыта на другом устройстве'],
+    HTTP_404: ['По ссылке ничего нет', 'Скопируйте ссылку ещё раз целиком'],
+    HTTP: ['Сервер ответил ошибкой {n}', 'Попробуйте позже или спросите провайдера'],
+    EMPTY: ['Плейлист пустой', 'В нём нет ни одного канала'],
+    NOT_M3U: ['Это не плейлист', 'По ссылке открывается что-то другое. Нужна ссылка на M3U'],
+    REPLACED: ['Файл заменён', 'Телевизор получит последний отправленный файл'],
+    TOO_BIG: ['Плейлист слишком большой', 'Телевизор принимает до 60 МБ'],
+    BUSY: ['Телевизор занят', 'Подождите минуту и отправьте ещё раз'],
+    OTHER: ['Не получилось добавить', 'Проверьте ссылку и попробуйте ещё раз']
+  }
+},
+en: {
+  other: 'Русский', code: 'Code from the TV screen', enter: 'Continue',
+  gateTitle: 'Enter the code from the TV', gateText: 'Six digits next to the QR code. Or point your camera at the QR code and skip typing.',
+  oldTitle: 'This code no longer works', oldText: 'The TV makes a new code every time it starts. Scan the QR code on the screen again or type the new digits.',
+  lockTitle: 'Too many attempts', lockText: 'Wait {n} min, then scan the QR code on the TV again.',
+  tabLink: 'Link', tabLogin: 'Login', tabFile: 'File',
+  linkLabel: 'Playlist link', linkPlace: 'Paste the link or the whole message from your provider',
+  server: 'Server address', user: 'Username', pass: 'Password',
+  more: 'Name and TV guide', name: 'Playlist name', namePlace: 'For example, Home', epg: 'TV guide link', epgPlace: 'Usually not needed',
+  send: 'Send to TV', sending: 'Sending…',
+  onTv: 'Playlists on the TV', rename: 'Rename', remove: 'Delete', save: 'Save', cancel: 'Cancel',
+  sure: 'Delete from the TV?', fromFile: 'from a file',
+  find: 'Looking for the TV', findSub: 'This takes a couple of seconds',
+  ready: 'TV connected', readySub: 'Channels show up there right after you send',
+  off: 'Open Home Box IPTV on the TV', offSub: 'The app is closed right now',
+  offWait: 'Your playlist is waiting. Channels load as soon as the app opens.',
+  lost: 'Can’t reach the TV', lostSub: 'The phone and the TV must be on the same Wi-Fi, with the app open on the TV',
+  up: 'Sending to the TV', load: 'The TV is loading channels', loadSub: 'A large playlist can take up to a minute',
+  done: 'Done, ready on your TV',
+  gotLink: 'Found a link: {h}', gotLogin: 'Found a login for {h}', noLink: 'There is no link in this text',
+  gotText: 'This is the playlist itself, we will send all of it', filled: 'Filled in from your message. Check it and send.',
+  needLink: 'Paste a playlist link', needLogin: 'Fill in the address, username and password', badServer: 'Check the server address', needFile: 'Choose a playlist file',
+  pick: 'Choose a file', pickSub: 'M3U or M3U8, up to 60 MB', pickOther: 'Tap to choose another',
+  notM3u: 'This is not a playlist: there is no M3U channel list inside', tooBig: 'The file is over 60 MB, the TV can’t take it', emptyFile: 'The file is empty',
+  errors: {
+    NET: ['The server doesn’t answer', 'Check the address in the link and the TV’s internet connection'],
+    TLS: ['The server failed a security check', 'Its certificate has a problem. Try a link that starts with http://'],
+    TIMEOUT: ['The server is too slow', 'Try sending again a little later'],
+    HTTP_401: ['The server refused the login', 'Check the username and password, including upper and lower case'],
+    HTTP_403: ['The server denied access', 'The subscription may have ended, or the link is in use on another device'],
+    HTTP_404: ['Nothing at this link', 'Copy the whole link again'],
+    HTTP: ['The server returned error {n}', 'Try later or ask your provider'],
+    EMPTY: ['The playlist is empty', 'It has no channels'],
+    NOT_M3U: ['This is not a playlist', 'The link opens something else. You need a link to an M3U file'],
+    REPLACED: ['File replaced', 'The TV will get the last file you sent'],
+    TOO_BIG: ['The playlist is too large', 'The TV accepts up to 60 MB'],
+    BUSY: ['The TV is busy', 'Wait a minute and send again'],
+    OTHER: ['Couldn’t add the playlist', 'Check the link and try again']
+  }
+}};
+
+var MAX_FILE = 60 * 1024 * 1024;
+var $ = function (id) { return document.getElementById(id); };
+var lang = 'en', T, key = '', tab = 'link', gateMode = '';
+var pending = 0, sending = false, view = { s: 'find' }, tvOn = true, misses = 0, timer = 0, stateBusy = false;
+var fileText = null, listShown = '', editing = false;
+
+function saved(name, value) {
+  try {
+    if (value === undefined) return localStorage.getItem('hb.' + name);
+    if (value === null) localStorage.removeItem('hb.' + name); else localStorage.setItem('hb.' + name, value);
+    return true;
+  } catch (e) { return null; }
+}
+function fill(s, k, v) { return s.split('{' + k + '}').join(v); }
+function number(n) { return String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0'); }
+function channels(n) {
+  if (lang === 'en') return number(n) + (n === 1 ? ' channel' : ' channels');
+  var a = n % 10, b = n % 100;
+  return number(n) + ' ' + (a === 1 && b !== 11 ? 'канал' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'канала' : 'каналов');
+}
+function host(url) { return url.replace(/^https?:\/\/(?:[^\/@]*@)?(?:www\.)?/i, '').split(/[\/?#:]/)[0]; }
+function isPlaylist(text) { return /#EXTM3U|#EXTINF/i.test(text.slice(0, 65536)); }
+
+// ---- requests
+
+function api(method, path, body, done, type, onUpload) {
+  var x = new XMLHttpRequest();
+  x.open(method, '/api/' + path, true);
+  x.setRequestHeader('X-Key', key);
+  if (body !== null) x.setRequestHeader('Content-Type', type || 'application/json');
+  x.timeout = onUpload ? 600000 : 10000;
+  if (onUpload && x.upload) x.upload.onprogress = function (e) { if (e.lengthComputable) onUpload(e.loaded / e.total); };
+  x.onload = function () {
+    var data = {};
+    try { data = JSON.parse(x.responseText); } catch (e) { data = { code: 'OTHER' }; }
+    if (x.status === 401 || x.status === 429) {
+      if (x.status === 401) saved('key', null);
+      gate(x.status === 429 ? 'lock' : 'old', data.minutes);
+      return done('GATE');
+    }
+    done(x.status === 200 ? null : data.code || 'OTHER', data);
+  };
+  x.onerror = x.ontimeout = function () { done('LOST'); };
+  x.send(body);
+}
+
+// ---- code screen
+
+var gateMinutes = 5;
+function gate(mode, minutes) {
+  gateMode = mode;
+  gateMinutes = minutes || gateMinutes;
+  clearTimeout(timer);
+  $('app').hidden = true;
+  $('gate').hidden = false;
+  $('gateTitle').textContent = T[mode + 'Title'];
+  $('gateText').textContent = fill(T[mode + 'Text'], 'n', gateMinutes);
+  $('code').value = '';
+}
+$('code').addEventListener('input', function () {
+  this.value = this.value.replace(/\D/g, '').slice(0, 6);
+  if (this.value.length === 6) enter();
+});
+$('gateForm').addEventListener('submit', function (e) { e.preventDefault(); enter(); });
+function enter() {
+  var v = $('code').value;
+  if (v.length !== 6) return $('code').focus();
+  $('code').blur();
+  key = v;
+  open();
+}
+
+// ---- the TV window
+
+function show(s, a, b) { view = { s: s, a: a, b: b }; draw(); }
+function draw() {
+  var s = view.s, tv = $('tv'), big = '', small = '', cls = '', run = false, part = null;
+  if (s === 'find') { big = T.find; small = T.findSub; run = true; }
+  if (s === 'ready') { big = tvOn ? T.ready : T.off; small = tvOn ? T.readySub : T.offSub; cls = tvOn ? 'lit' : ''; }
+  if (s === 'lost') { big = T.lost; small = T.lostSub; cls = 'bad'; }
+  if (s === 'up') { big = T.up; small = view.a ? Math.round(view.a * 100) + '%' : ''; part = view.a || 0; cls = 'lit'; }
+  if (s === 'load') { big = tvOn ? T.load : T.off; small = tvOn ? T.loadSub : T.offWait; run = tvOn; cls = tvOn ? 'lit' : ''; }
+  if (s === 'done') { big = channels(view.a); small = T.done; cls = 'done'; }
+  if (s === 'bad') {
+    var http = /^HTTP_(\d+)$/.exec(view.a);
+    var e = T.errors[view.a] || (http ? T.errors.HTTP : T.errors.OTHER);
+    big = http ? fill(e[0], 'n', http[1]) : e[0]; small = e[1]; cls = 'bad';
+  }
+  tv.className = 'tv ' + cls;
+  if ($('big').textContent !== big) $('big').textContent = big;
+  if ($('small').textContent !== small) $('small').textContent = small;
+  $('bar').hidden = !run && part === null;
+  $('bar').className = run ? 'bar run' : 'bar';
+  $('barFill').style.transform = part === null ? '' : 'scaleX(' + part + ')';
+}
+
+function busy(on) {
+  sending = on;
+  $('send').disabled = on;
+  $('send').textContent = on ? T.sending : T.send;
+}
+
+function poll(first) {
+  clearTimeout(timer);
+  if (stateBusy) return;
+  stateBusy = true;
+  api('GET', 'state?' + (pending ? 'id=' + pending : '') + (first ? '&hello=1' : ''), null, function (err, d) {
+    stateBusy = false;
+    if (err === 'GATE') return;
+    if (err) {
+      misses += 1;
+      if (misses >= 2 && view.s !== 'up') show('lost');
+    } else {
+      misses = 0;
+      tvOn = d.tv;
+      $('gate').hidden = true;
+      $('app').hidden = false;
+      saved('key', key);
+      if (pending && d.addId === pending && d.status === 'ok') { pending = 0; success(d.count); }
+      else if (pending && d.addId === pending && d.status === 'error') { pending = 0; busy(false); show('bad', d.code || 'OTHER'); }
+      else if (pending) show('load');
+      else if (!sending && /^(find|lost|ready)$/.test(view.s)) show('ready');
+      list(d.playlists);
+    }
+    timer = setTimeout(poll, pending ? 1000 : err ? 2500 : document.hidden ? 15000 : 4000);
+  });
+}
+
+function success(count) {
+  busy(false);
+  show('done', count);
+  $('form').reset();
+  fileText = null;
+  $('extra').hidden = true;
+  $('more').setAttribute('aria-expanded', 'false');
+  hint('urlHint'); hint('loginHint'); hint('fileHint');
+  drawFile();
+}
+
+// ---- form
+
+function hint(id, text, cls) { $(id).textContent = text || ''; $(id).className = 'hint ' + (cls || ''); }
+
+function choose(next) {
+  tab = next;
+  ['link', 'login', 'file'].forEach(function (n) {
+    $('tab-' + n).setAttribute('aria-selected', n === next ? 'true' : 'false');
+    document.querySelector('[data-panel=' + n + ']').hidden = n !== next;
+  });
+}
+['link', 'login', 'file'].forEach(function (n) { $('tab-' + n).addEventListener('click', function () { choose(n); }); });
+
+function forget() { if (view.s === 'bad' || view.s === 'done') show('ready'); }   // a new attempt: the old result goes
+
+function readLink() {
+  var raw = $('url').value;
+  if (!raw.trim()) return hint('urlHint');
+  if (isPlaylist(raw)) return hint('urlHint', T.gotText, 'good');
+  var login = parseXtream(raw, extractUrl);
+  if (login && !login.link) {                       // "server / login / password" message: move to its own tab
+    $('server').value = login.server; $('user').value = login.user; $('pass').value = login.pass;
+    $('url').value = '';
+    hint('urlHint');
+    choose('login');
+    return hint('loginHint', T.filled, 'good');
+  }
+  var url = extractUrl(raw);
+  if (url) hint('urlHint', fill(login ? T.gotLogin : T.gotLink, 'h', host(url)), 'good');
+  else hint('urlHint', T.noLink, '');
+}
+$('url').addEventListener('input', function () { forget(); readLink(); });
+$('url').addEventListener('keydown', function (e) { if (e.keyCode === 13) { e.preventDefault(); submit(); } });
+['server', 'user', 'pass'].forEach(function (id) {
+  $(id).addEventListener('input', function () {
+    var login = this.value.length > 20 && parseXtream(this.value, extractUrl);   // the whole message in one field
+    forget();
+    hint('loginHint');
+    if (login) {
+      $('server').value = login.server; $('user').value = login.user; $('pass').value = login.pass;
+      hint('loginHint', T.filled, 'good');
+    }
+  });
+});
+
+$('more').addEventListener('click', function () {
+  $('extra').hidden = !$('extra').hidden;
+  this.setAttribute('aria-expanded', $('extra').hidden ? 'false' : 'true');
+});
+
+function drawFile() {
+  $('fileName').textContent = fileText ? fileText.name : T.pick;
+  $('fileInfo').textContent = fileText ? T.pickOther : T.pickSub;
+}
+$('file').addEventListener('change', function () {
+  var f = this.files && this.files[0];
+  if (!f) return;
+  fileText = null;
+  forget();
+  hint('fileHint');
+  drawFile();
+  if (f.size > MAX_FILE) return hint('fileHint', T.tooBig, 'wrong');
+  if (!f.size) return hint('fileHint', T.emptyFile, 'wrong');
+  var r = new FileReader();
+  r.onload = function () {
+    var bytes = new Uint8Array(r.result), text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch (e) { text = new TextDecoder('windows-1251').decode(bytes); }          // old Russian playlists
+    if (!isPlaylist(text)) return hint('fileHint', T.notM3u, 'wrong');
+    fileText = { name: f.name, text: text };
+    drawFile();
+  };
+  r.onerror = function () { hint('fileHint', T.emptyFile, 'wrong'); };
+  r.readAsArrayBuffer(f);
+});
+
+function submit() {
+  if (sending) return;
+  var name = $('name').value.trim(), epg = $('epg').value.trim(), body, text = null;
+  if (tab === 'link') {
+    var raw = $('url').value;
+    if (isPlaylist(raw)) text = raw;
+    else {
+      var url = extractUrl(raw);
+      if (!url) { hint('urlHint', raw.trim() ? T.noLink : T.needLink, 'wrong'); return $('url').focus(); }
+      body = { name: name, url: url, epgUrl: epg };
+    }
+  } else if (tab === 'login') {
+    var s = $('server').value.trim(), u = $('user').value.trim(), p = $('pass').value.trim();
+    if (!s || !u || !p) { hint('loginHint', T.needLogin, 'wrong'); return $(!s ? 'server' : !u ? 'user' : 'pass').focus(); }
+    if (!extractUrl(s)) { hint('loginHint', T.badServer, 'wrong'); return $('server').focus(); }
+    body = { name: name, server: s, user: u, pass: p, epgUrl: epg };
+  } else {
+    if (!fileText) return hint('fileHint', $('fileHint').textContent || T.needFile, 'wrong');
+    text = fileText.text;
+    name = name || fileText.name;
+  }
+  if (document.activeElement) document.activeElement.blur();
+  busy(true);
+  show('up', 0);
+  window.scrollTo(0, 0);
+  function sent(err, d) {
+    if (err === 'GATE') return busy(false);
+    if (err === 'LOST') { busy(false); return show('lost'); }
+    if (err) { busy(false); return show('bad', err); }
+    pending = d.id;
+    tvOn = d.tv;
+    show('load');
+    poll();
+  }
+  if (text !== null) api('POST', 'add?name=' + encodeURIComponent(name), text, sent, 'text/plain;charset=UTF-8', function (part) { if (view.s === 'up') show('up', part); });
+  else api('POST', 'add', JSON.stringify(body), sent);
+}
+$('form').addEventListener('submit', function (e) { e.preventDefault(); submit(); });
+
+// ---- playlists on the TV
+
+function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
+function act(text, cls, fn) { var b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; }
+
+function list(items) {
+  var now = JSON.stringify(items) + lang;
+  if (editing || now === listShown) return;
+  listShown = now;
+  $('listBox').hidden = !items.length;
+  $('list').textContent = '';
+  items.forEach(function (p) {
+    var row = el('div', 'item'), name = el('div', 'name', p.name), acts = el('div', 'acts');
+    var about = channels(p.count) + ', ' + (p.host || T.fromFile);
+    var info = el('div', 'about', about);
+    function rest() {
+      editing = false;
+      name.textContent = p.name; info.textContent = about; info.hidden = false;
+      acts.textContent = '';
+      acts.appendChild(act(T.rename, '', rename));
+      acts.appendChild(act(T.remove, '', remove));
+    }
+    function send(path, body) {
+      api('POST', path, JSON.stringify(body), function (err) {
+        editing = false; listShown = '';
+        if (err === 'LOST') show('lost');
+        if (err !== 'GATE') poll();
+      });
+    }
+    function rename() {
+      if (editing) return;
+      editing = true;
+      var input = el('input'); input.type = 'text'; input.maxLength = 80; input.value = p.name; input.setAttribute('aria-label', T.name);
+      name.textContent = ''; name.appendChild(input); info.hidden = true;
+      function save() { var v = input.value.trim(); if (!v || v === p.name) return rest(); p.name = v; rest(); editing = true; send('rename', { id: p.id, name: v }); }
+      input.addEventListener('keydown', function (e) { if (e.keyCode === 13) { e.preventDefault(); save(); } });
+      acts.textContent = '';
+      acts.appendChild(act(T.save, 'go', save));
+      acts.appendChild(act(T.cancel, '', rest));
+      input.focus();
+    }
+    function remove() {
+      if (editing) return;
+      editing = true;
+      info.textContent = T.sure;
+      acts.textContent = '';
+      acts.appendChild(act(T.remove, 'del', function () { acts.textContent = ''; send('remove', { id: p.id }); }));
+      acts.appendChild(act(T.cancel, '', rest));
+    }
+    rest();
+    row.appendChild(name); row.appendChild(info); row.appendChild(acts);
+    $('list').appendChild(row);
+  });
+}
+
+// ---- language, start
+
+function setLang(next) {
+  lang = next; T = TEXT[next];
+  document.documentElement.lang = next;
+  [].forEach.call(document.querySelectorAll('[data-t]'), function (n) { n.textContent = T[n.getAttribute('data-t')]; });
+  [].forEach.call(document.querySelectorAll('[data-p]'), function (n) { n.placeholder = T[n.getAttribute('data-p')]; });
+  $('lang').textContent = T.other;
+  drawFile(); draw(); busy(sending);
+  listShown = '';
+  if (!$('gate').hidden) gate(gateMode);
+}
+$('lang').addEventListener('click', function () {
+  setLang(lang === 'ru' ? 'en' : 'ru');
+  saved('lang', lang);
+  hint('urlHint'); hint('loginHint'); hint('fileHint');
+  if (!$('app').hidden) { readLink(); poll(); }
+});
+
+function open() {
+  misses = 0;
+  $('gate').hidden = true;
+  $('app').hidden = false;
+  show(pending ? 'load' : 'find');
+  poll(true);
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden && !$('app').hidden) poll(); });
+
+var wanted = saved('lang') || (navigator.languages && navigator.languages[0]) || navigator.language || 'ru';
+choose('link');
+setLang(/^(ru|uk|be|kk)/i.test(wanted) ? 'ru' : 'en');
+var fromQr = /[?&]k=(\d{6})(?:&|$)/.exec(location.search);
+key = fromQr ? fromQr[1] : saved('key') || '';
+if (fromQr && saved('key', key) && history.replaceState) history.replaceState(null, '', '/');   // keep the code out of history
+if (key) open(); else gate('gate');
+})();
+</script>
+</body>
+</html>

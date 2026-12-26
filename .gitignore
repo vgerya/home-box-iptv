@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.wgt
+*.apk
+*.p12
+*.jks
+*.keystore
+local.properties
+.gradle/
+build/
+__pycache__/
+.DS_Store
