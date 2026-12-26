@@ -23,7 +23,7 @@
   function Session(kind, makeBackend) {
     var self = this, subs = {};
     var gen = 0, channel = null, rect = { x: 0, y: 0, w: 1920, h: 1080 }, aspect = 'fit';
-    var state = 'idle', tries = 0, lastOpen = -1e9, lastTick = 0, opened = false, paused = false, hidden = false, hiddenAt = 0;
+    var state = 'idle', tries = 0, lastOpen = -1e9, lastTick = 0, played = false, opened = false, paused = false, hidden = false, hiddenAt = 0;
     var openTimer = null, retryTimer = null, watchTimer = null, stableTimer = null;
     var backend = makeBackend();
 
@@ -93,6 +93,7 @@
     }
 
     function onPlaying() {
+      played = true;
       clearTimeout(watchTimer);
       if (backend.ticks) watch(STALL_TIMEOUT, 'STALL');
       if (!stableTimer) armStable();
@@ -104,7 +105,9 @@
       clearAll();
       closeBackend();                       /* avplay needs stop() after the end or an error */
       if (FATAL[code] || tries >= DELAYS.length) {
-        setState('error', { code: code || 'NET', attempt: tries });
+        /* never started and wants a Referer, which the player cannot send: say that instead of "no connection" */
+        var ref = backend.noReferrer && !played && channel && channel.headers && channel.headers.referrer;
+        setState('error', { code: ref ? 'REFERRER' : code || 'NET', cause: code || 'NET', attempt: tries });
         return;
       }
       var wait = DELAYS[tries++];
@@ -160,6 +163,7 @@
       clearAll();
       channel = self.channel = ch;
       tries = 0;
+      played = false;
       paused = false;
       setState('loading', { channel: ch });
       if (hidden) return;
@@ -275,6 +279,7 @@
 
     return {
       ticks: true,
+      noReferrer: true,
       init: function (host) {
         var doc = root.document;
         el = host.querySelector && host.querySelector('object[type="application/avplayer"]');
@@ -392,6 +397,7 @@
     }
     return {
       ticks: false,
+      noReferrer: true,
       init: function (host) {
         v = mk('video');
         v.setAttribute('playsinline', '');

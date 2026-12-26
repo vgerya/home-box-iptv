@@ -95,6 +95,17 @@ test('avplay: fatal errors, throwing open, file end', (t) => {
   e.av.l.onstreamcompleted();
   assert.equal(e.P.getState(), 'idle'); assert.equal(e.av.state, 'NONE');
 });
+test('avplay: a channel that needs a referrer says so, unless it has played', (t) => {
+  const e = boot(t), ch = C('a', { headers: { referrer: 'http://r/' } });
+  const seen = []; e.P.on('state', (s, x) => { if (s === 'error') seen.push(x.code + '/' + x.cause); });
+  const lose = () => { for (const s of [1000, 2000, 4000, 8000]) { e.av.prepares.at(-1).bad({ name: 'PLAYER_ERROR_CONNECTION_FAILED' }); e.tick(s); } e.av.prepares.at(-1).bad({ name: 'PLAYER_ERROR_CONNECTION_FAILED' }); };
+  e.P.play(ch, FULL); e.tick(300); lose();
+  e.P.play(C('b')); e.tick(300); lose();
+  e.P.play(ch); e.tick(300); e.av.prepares.at(-1).ok(); e.av.l.onstreamcompleted(); e.tick(1000);
+  for (const s of [2000, 4000, 8000]) { e.av.prepares.at(-1).bad({ name: 'PLAYER_ERROR_CONNECTION_FAILED' }); e.tick(s); }
+  e.av.prepares.at(-1).bad({ name: 'PLAYER_ERROR_CONNECTION_FAILED' });
+  assert.deepEqual(seen, ['REFERRER/NET', 'NET/NET', 'NET/NET']);
+});
 test('avplay: silent hangs are noticed (prepare, buffering, frozen playback)', (t) => {
   const e = boot(t);
   e.P.play(C('a'), FULL); e.tick(20); e.tick(20000);

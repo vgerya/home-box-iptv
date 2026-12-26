@@ -67,6 +67,7 @@ function fakeXHR(routes) {
       let r = routes[this.url];
       if (typeof r === 'function') r = r();
       this.r = r || { error: true };
+      this.r.sent = true;
       if (this.r.hang) return;
       setImmediate(() => {
         if (this.aborted) return;

@@ -185,10 +185,13 @@ test('moving a favourite steps over the hidden ones', () => {
 test('cancel: during download, parse and saving; nothing is saved or switched', async () => {
   const hang = { hang: true }, routes = { 'http://slow/': hang, 'http://big/': { body: H.bigList(20000) }, 'http://p/': { body: L('t', ['A']) } };
   const e = boot({ routes });
+  await e.S.init();
   let s = { cancelled: false };
   let p = code(e.S.addPlaylist(Object.assign(url('http://slow/'), { signal: s })), 'CANCELLED');
-  await H.tick(10); s.cancelled = true; await p;
-  await H.tick(60); assert.equal(hang.aborted, true, 'request aborted');
+  for (let i = 0; i < 200 && !hang.sent; i++) await H.tick(5);
+  s.cancelled = true; await p;
+  for (let i = 0; i < 200 && !hang.aborted; i++) await H.tick(5);
+  assert.equal(hang.aborted, true, 'request aborted');
   await code(e.S.addPlaylist(Object.assign(url('http://p/'), { signal: { cancelled: true } })), 'CANCELLED');
   s = { cancelled: false };
   const steps = [];

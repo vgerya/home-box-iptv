@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   var HB = root.HB = root.HB || {};
-  var CHUNK = 1000, DB = 'homebox', OS = 'kv', IDLE_MS = 20000, TOTAL_MS = 240000, MAX_BYTES = 80 * 1024 * 1024;
+  var CHUNK = 250, DB = 'homebox', OS = 'kv', IDLE_MS = 20000, TOTAL_MS = 240000, MAX_BYTES = 80 * 1024 * 1024;
 
   function err(code, m) { var e = new Error(m || code); e.code = code; return e; }
   function pause() { return new Promise(function (r) { setTimeout(r, 0); }); }
@@ -74,13 +74,13 @@
 
   function range(prefix) { return root.IDBKeyRange.bound(prefix, prefix + '\uffff'); }
 
-  /* kv.write saves a list of strings under prefix; memory takes over when the database fails */
+  /* kv.write saves a list of values under prefix, one short transaction each; memory takes over when the database fails */
   var kv = {
     write: async function (prefix, chunks) {
       var i;
       try {
         for (i = 0; i < chunks.length; i++) {
-          await tx('readwrite', put(prefix + ('0000' + i).slice(-5), chunks[i]));
+          await tx('readwrite', put(prefix + five(i), chunks[i]));
         }
         dbMem.delete(prefix);
         return true;
@@ -90,15 +90,31 @@
         return false;
       }
     },
-    read: async function (prefix) {
-      if (dbMem.has(prefix)) return dbMem.get(prefix);
-      try { return await tx('readonly', function (s) { return s.getAll(range(prefix)); }); } catch (e) { return []; }
+    /* Calls fn(value, n) in order; false stops. Never the whole cache in one piece: that froze the TV for 400 ms.
+       The next pieces are being read while fn works on the present ones. */
+    each: async function (prefix, batch, fn) {
+      var list = dbMem.get(prefix), i, n = 0, t = Date.now(), next = null, part;
+      function ask(from) {
+        var p = tx('readonly', function (s) { return s.getAll(root.IDBKeyRange.bound(prefix + five(from), prefix + five(from + batch - 1))); });
+        p.catch(noop);
+        return p;
+      }
+      if (!list) next = ask(0);
+      do {
+        part = list || await next;
+        if (!list && part.length === batch) next = ask(n + batch);
+        for (i = 0; i < part.length; i++) {
+          if (Date.now() - t > 6) { await pause(); t = Date.now(); }
+          if (fn(part[i], n++) === false) return;
+        }
+      } while (!list && part.length === batch);
     },
     erase: function (prefix, keepMem) {
       if (!keepMem) dbMem.delete(prefix);
       return tx('readwrite', function (s) { return s.delete(range(prefix)); }).then(noop, noop);
     }
   };
+  function five(i) { return ('0000' + i).slice(-5); }
   function put(k, v) { return function (s) { return s.put(v, k); }; }
   function noop() {}
 
@@ -173,11 +189,11 @@
     return chunks;
   }
 
-  async function unpack(chunks) {
-    var out = [], names = new Map(), k, o, i, r, c, g, t = Date.now();
-    for (k = 0; k < chunks.length; k++) {
-      o = JSON.parse(chunks[k]);
-      g = o.g.map(function (n) { if (!names.has(n)) names.set(n, n); return names.get(n); });
+  async function unpack(prefix) {
+    var out = [], names = new Map();
+    await kv.each(prefix, 2, function (text) {
+      var o = JSON.parse(text), i, r, c;
+      var g = o.g.map(function (n) { if (!names.has(n)) names.set(n, n); return names.get(n); });
       for (i = 0; i < o.r.length; i++) {
         r = o.r[i];
         c = {
@@ -189,8 +205,7 @@
         if (r[8]) c.headers = r[8];
         out.push(c);
       }
-      if (Date.now() - t > 10) { await pause(); t = Date.now(); }
-    }
+    });
     return out;
   }
 
@@ -201,7 +216,7 @@
       pre = prefixOf(m.id, m.ver);
       want = m.count;
     }
-    try { list = await unpack(await kv.read(pre)); } catch (e) { return null; }
+    try { list = await unpack(pre); } catch (e) { return null; }
     /* an incomplete cache is not a playlist */
     return list.length && list.length === want ? list : null;
   }

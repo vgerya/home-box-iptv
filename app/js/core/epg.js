@@ -1,10 +1,17 @@
-/* Home Box IPTV: programme guide. Keeps compact arrays, makes objects only when asked. */
+/* Home Box IPTV: programme guide.
+   A day of guide for thousands of channels is tens of megabytes of objects. Here every guide is one piece of
+   windows-1251 JSON bytes (a Russian letter takes 1 byte), shared by all channels that use it, kept in 64 KB blocks
+   that go to the database as they are. Only the guides on the screen are unpacked. */
 (function (root) {
   'use strict';
   var HB = root.HB = root.HB || {};
-  var FRESH = 4 * 3600e3, RETRY = [30e3, 120e3, 600e3], PER_CHUNK = 100;
+  var FRESH = 4 * 3600e3, RETRY = [30e3, 120e3, 600e3], NO_LINK_RETRY = 5e3;
+  var VERSION = 2, BLOCK = 65536, MAP_PART = 1000, UNPACKED = 80;
 
-  var gen = 0, playlist = null, reps = [], data = {}, fetchedAt = 0, timer = null, fails = 0;
+  var gen = 0, playlist = null, reps = [], fetchedAt = 0, timer = null, fails = 0;
+  var guide = null;        /* {map: {representative id: key}, at: Map(key -> [block, n]), blocks: []} */
+  var prepared = null;     /* channels that are grouped and whose cache has been tried */
+  var running = null;      /* {id, url, channels, promise, again} */
   var status = 'idle', subs = [];
 
   function pause() { return new Promise(function (r) { setTimeout(r, 0); }); }
@@ -43,15 +50,67 @@
     return true;
   }
 
+  /* ---------- packed guides ---------- */
+  var codes = null, decoder = null, scratch = null, open = new Map();
+
+  function charset() {
+    decoder = new TextDecoder('windows-1251');
+    codes = new Uint8Array(65536);
+    var b = new Uint8Array(1), i;
+    for (i = 1; i < 128; i++) codes[i] = i;
+    for (i = 128; i < 256; i++) { b[0] = i; codes[decoder.decode(b).charCodeAt(0)] = i; }
+  }
+
+  /* writes text into scratch from pos on; what windows-1251 lacks becomes a \uXXXX escape of JSON */
+  function encode(text, pos) {
+    var need = pos + text.length * 6, i, k, c, b, bigger, hex;
+    if (!scratch || scratch.length < need) {
+      bigger = new Uint8Array(Math.max(need, BLOCK * 2));
+      if (scratch) bigger.set(scratch.subarray(0, pos));
+      scratch = bigger;
+    }
+    for (i = 0; i < text.length; i++) {
+      c = text.charCodeAt(i);
+      b = codes[c];
+      if (b) scratch[pos++] = b;
+      else {
+        hex = '\\u' + ('000' + c.toString(16)).slice(-4);
+        for (k = 0; k < 6; k++) scratch[pos++] = hex.charCodeAt(k);
+      }
+    }
+    return pos;
+  }
+
+  function newGuide() { return { map: {}, at: new Map(), blocks: [] }; }
+
+  function addBlock(g, b) {
+    g.blocks.push(b);
+    for (var i = 0; i < b.k.length; i++) g.at.set(b.k[i], [b, i]);
+  }
+
+  function unpack(key) {
+    var rows = open.get(key), at;
+    if (rows) { open.delete(key); open.set(key, rows); return rows; }
+    at = guide && guide.at.get(key);
+    if (!at) return null;
+    try { rows = JSON.parse(decoder.decode(at[0].b.subarray(at[1] ? at[0].e[at[1] - 1] : 0, at[0].e[at[1]]))); } catch (e) { return null; }
+    open.set(key, rows);
+    if (open.size > UNPACKED) open.delete(open.keys().next().value);
+    return rows;
+  }
+
+  function use(g) { guide = g; open = new Map(); }
+
   function rowsOf(channel) {
-    if (!channel) return null;
+    if (!channel || !guide) return null;
     var id = keyMemo && keyMemo.get(channel);
-    if (id === undefined || !data[id]) {
+    if (id === undefined) {
       id = repByKey.get(keyOf(channel));
       if (id === undefined) id = channel.id;
       if (keyMemo) keyMemo.set(channel, id);
     }
-    return data[id] || null;
+    var key = guide.map[id];
+    return key === undefined ? null : unpack(key);
   }
 
   /* sort, drop broken rows, close gaps in stop times and cut overlaps */
@@ -68,102 +127,177 @@
     return out.length ? out : null;
   }
 
-  async function ingest(raw, mine) {
-    var out = {}, ids = Object.keys(raw || {}), i, r, t = Date.now(), n = 0;
+  /* Adds an answer of the service to g. Channels that already have a guide keep it. false = no longer needed. */
+  async function ingest(g, raw, source, mine) {
+    var shows = raw.shows, map = raw.map, ids, want = new Map(), t = Date.now(), i, k, key, rows, block, end = 0, id;
+    if (!shows) { shows = raw; map = null; }          /* plain {channelId: rows} */
+    ids = Object.keys(map || shows);
     for (i = 0; i < ids.length; i++) {
-      r = tidy(raw[ids[i]]);
-      if (r) { out[ids[i]] = r; n++; }
-      if (Date.now() - t > 8) { await pause(); if (mine !== gen) return -1; t = Date.now(); }
+      id = ids[i];
+      k = String(map ? map[id] : id);
+      if (g.map[id] !== undefined || !Object.prototype.hasOwnProperty.call(shows, k)) continue;
+      if (want.has(k)) want.get(k).push(id); else want.set(k, [id]);
     }
-    if (n) data = out;
-    return n;
+    if (!codes) charset();
+    function flush() {
+      if (!block || !block.k.length) return;
+      block.b = scratch.slice(0, end);
+      addBlock(g, block);
+      block = null;
+      end = 0;
+    }
+    ids = Array.from(want.keys());
+    for (i = 0; i < ids.length; i++) {
+      k = ids[i];
+      rows = tidy(shows[k]);
+      shows[k] = null;                                 /* let the big answer go bit by bit */
+      if (rows) {
+        key = source + k;
+        block = block || { k: [], e: [], b: null };
+        end = encode(JSON.stringify(rows), end);
+        block.k.push(key);
+        block.e.push(end);
+        want.get(k).forEach(function (c) { g.map[c] = key; });
+        if (end >= BLOCK) flush();
+      }
+      if (Date.now() - t > 6) { await pause(); if (mine !== gen) return false; t = Date.now(); }
+    }
+    flush();
+    scratch = null;
+    return true;
   }
 
   function prefix(id) { return 'epg/' + id + '/'; }
 
-  async function saveCache(id, url, mine) {
-    var kv = HB.store && HB.store._kv, ids = Object.keys(data), src = data, chunks, i, part;
+  async function saveCache(id, url, g, mine) {
+    var kv = HB.store && HB.store._kv, ids = Object.keys(g.map), stamp = fetchedAt, chunks = [null], i, part, j;
     if (!kv) return;
-    chunks = [JSON.stringify({ at: fetchedAt, url: url, n: Math.ceil(ids.length / PER_CHUNK) })];
-    for (i = 0; i < ids.length; i += PER_CHUNK) {
+    for (i = 0; i < ids.length; i += MAP_PART) {
       part = {};
-      ids.slice(i, i + PER_CHUNK).forEach(function (k) { part[k] = src[k]; });
-      chunks.push(JSON.stringify(part));
+      for (j = i; j < ids.length && j < i + MAP_PART; j++) part[ids[j]] = g.map[ids[j]];
+      chunks.push({ s: stamp, m: JSON.stringify(part) });
       await pause();
       if (mine !== gen) return;
     }
+    g.blocks.forEach(function (b) { chunks.push({ s: stamp, k: b.k, e: b.e, b: b.b }); });
+    chunks[0] = { v: VERSION, s: stamp, url: url, n: chunks.length };
     await kv.erase(prefix(id));
     if (mine !== gen) return;
     /* the guide can be fetched again: do not keep a second copy in memory when the database is off */
     if (!(await kv.write(prefix(id), chunks))) kv.erase(prefix(id));
   }
 
+  /* Piece by piece; a cache that is old, of another format or damaged is erased. */
   async function readCache(id, url, mine) {
-    var kv = HB.store && HB.store._kv, chunks, head, raw = {}, i;
+    var kv = HB.store && HB.store._kv, g = newGuide(), head = null, n = 0, ok = true;
     if (!kv) return false;
     try {
-      chunks = await kv.read(prefix(id));
-      if (!chunks.length) return false;
-      head = JSON.parse(chunks[0]);
-      if (head.url !== url || head.n !== chunks.length - 1 || Date.now() - head.at > 36 * 3600e3) return false;
-      for (i = 1; i < chunks.length; i++) {
-        Object.assign(raw, JSON.parse(chunks[i]));
-        if (i % 4 === 0) await pause();
+      if (!codes) charset();
+      await kv.each(prefix(id), 4, function (c) {
         if (mine !== gen) return false;
-      }
-    } catch (e) { return false; }
-    if ((await ingest(raw, mine)) <= 0) return false;
-    fetchedAt = head.at > Date.now() ? 0 : head.at;
+        if (n++ === 0) {
+          head = c;
+          ok = !!c && c.v === VERSION && c.url === url && Date.now() - c.s < 36 * 3600e3;
+        } else if (!c || c.s !== head.s) ok = false;
+        else if (c.m) Object.assign(g.map, JSON.parse(c.m));
+        else if (c.b instanceof Uint8Array && c.k.length === c.e.length) addBlock(g, { k: c.k, e: c.e, b: c.b });
+        else ok = false;
+        return ok;
+      });
+    } catch (e) { ok = false; }
+    if (mine !== gen) return false;
+    if (!n) return false;
+    if (!ok || head.n !== n || !g.blocks.length) { await kv.erase(prefix(id)); return false; }
+    use(g);
+    fetchedAt = head.s > Date.now() ? 0 : head.s;
     return true;
   }
 
-  async function load(pl, channels) {
-    var mine = ++gen, url = pl && pl.epgUrl || '', same = playlist && pl && playlist.id === pl.id && playlist.epgUrl === url;
+  /* One piece of work at a time; the same question asked again gets the promise that is already running. */
+  function start(channels, work) {
+    var job = { id: playlist.id, url: playlist.epgUrl, channels: channels, again: false }, mine = gen;
+    running = job;
+    job.promise = (async function () {
+      await work();
+      /* somebody asked while this attempt was failing, most likely because the link has come up */
+      while (job.again && mine === gen && status === 'error') { job.again = false; await update(mine); }
+    })();
+    function done() { if (running === job) running = null; }
+    job.promise.then(done, done);
+    return job.promise;
+  }
+
+  function load(pl, channels) {
+    var url = pl && pl.epgUrl || '', same = !!playlist && !!pl && playlist.id === pl.id && playlist.epgUrl === url;
+    channels = channels || [];
+    if (url && same && running && running.channels === channels) {
+      running.again = true;
+      return running.promise;
+    }
+    var mine = ++gen;
+    running = null;
     clearTimeout(timer);
     playlist = pl;
     fails = 0;
-    if (!same) { data = {}; fetchedAt = 0; }
-    if (keyMemo) keyMemo = new WeakMap();
-    if (!url) { data = {}; reps = []; repByKey = new Map(); status = 'none'; emit(); return; }
-    status = Object.keys(data).length ? 'ready' : 'loading';
-    if (!(await group(channels || [], mine))) return;
-    if (status !== 'ready') {
-      if (await readCache(pl.id, url, mine)) { status = 'ready'; emit(); }
-      if (mine !== gen) return;
+    if (!same) { use(null); fetchedAt = 0; prepared = null; }
+    if (!url) {
+      use(null); reps = []; repByKey = new Map(); prepared = null; status = 'none'; emit();
+      return Promise.resolve();
     }
-    await update(mine);
+    if (!guide) status = 'loading';
+    return start(channels, async function () {
+      if (prepared !== channels) {
+        if (keyMemo) keyMemo = new WeakMap();
+        if (!(await group(channels, mine))) return;
+        if (!guide && await readCache(pl.id, url, mine)) { status = 'ready'; emit(); }
+        if (mine !== gen) return;
+        prepared = channels;
+      }
+      await update(mine);
+    });
+  }
+
+  function again(ms, mine) {
+    later(ms, function () {
+      if (mine === gen && !running) start(prepared, function () { return update(mine); });
+    });
   }
 
   async function update(mine) {
     if (mine !== gen) return;
+    clearTimeout(timer);
     var age = Date.now() - fetchedAt, url = playlist.epgUrl;
-    if (status === 'ready' && age >= 0 && age < FRESH) { later(FRESH - age, function () { update(mine); }); return; }
-    var link = HB.link, urls = url.split(/,(?=https?:)/).slice(0, 3), merged = {}, got = false, k, raw;
-    if (status !== 'ready') { status = 'loading'; emit(); }
+    if (guide && age >= 0 && age < FRESH) { again(FRESH - age, mine); return; }
+    var urls = url.split(/,(?=https?:)/).slice(0, 3), g = newGuide(), got = false, noLink = false, k, raw;
+    if (!guide) { status = 'loading'; emit(); }
     for (k = 0; k < urls.length; k++) {
       try {
-        if (!link || typeof link.fetchEpg !== 'function') throw new Error('no link');
-        raw = await link.fetchEpg(urls[k], reps);
+        if (!HB.link || typeof HB.link.fetchEpg !== 'function') throw Object.assign(new Error('NO_LINK'), { code: 'NO_LINK' });
+        raw = await HB.link.fetchEpg(urls[k], reps);
         if (mine !== gen) return;
         if (raw && typeof raw === 'object') {
+          if (!(await ingest(g, raw, k ? k + ':' : '', mine))) return;
           got = true;
-          Object.keys(raw).forEach(function (id) { if (!merged[id] || !merged[id].length) merged[id] = raw[id]; });
         }
-      } catch (e) { if (mine !== gen) return; }
+      } catch (e) {
+        if (mine !== gen) return;
+        noLink = noLink || !!e && e.code === 'NO_LINK';
+      }
+      raw = null;
     }
     if (got) {
-      var n = await ingest(merged, mine);
-      if (mine !== gen) return;
       fails = 0;
       fetchedAt = Date.now();
-      status = Object.keys(data).length ? 'ready' : 'none';
+      if (g.blocks.length) use(g);                     /* an empty answer does not wipe a good guide */
+      status = guide ? 'ready' : 'none';
       emit();
-      if (n > 0) await saveCache(playlist.id, url, mine);
-      if (mine === gen) later(FRESH, function () { update(mine); });
+      if (g.blocks.length) await saveCache(playlist.id, url, g, mine);
+      if (mine === gen) again(FRESH, mine);
       return;
     }
-    if (status !== 'ready') { status = 'error'; emit(); }
-    later(RETRY[Math.min(fails++, RETRY.length - 1)], function () { update(mine); });
+    if (!guide) { status = 'error'; emit(); }
+    /* the service on the TV needs some seconds to start: that is not a broken address */
+    if (noLink && fails < 12) { fails++; again(NO_LINK_RETRY, mine); } else again(RETRY[Math.min(fails++ % 12, RETRY.length - 1)], mine);
   }
 
   function programme(r) {

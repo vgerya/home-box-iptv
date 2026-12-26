@@ -49,6 +49,7 @@
     E_TOO_BIG: 'Плейлист слишком большой для телевизора. Попросите у провайдера версию меньше.', E_BAD_URL: 'Адрес записан с ошибкой. Проверьте его целиком.',
     E_BAD_GZIP: 'Сервер прислал повреждённый архив. Попробуйте позже.', E_BUSY: 'Телевизор сейчас занят. Попробуйте через минуту.',
     E_STALL: 'Канал перестал передавать изображение.', E_DROP: 'Канал прервал передачу.', E_FORMAT: 'Телевизор не умеет показывать этот формат.',
+    E_REFERRER: 'Этот канал требует настройку, которую телевизор не поддерживает.',
     E_OPEN: 'Канал не удалось открыть.', E_PLAYER: 'Телевизор не смог показать этот канал.', E_OTHER: 'Что-то пошло не так. Попробуйте ещё раз.',
     busyCancel: 'Назад: отменить', nowPlaying: 'Сейчас играет: {name}', toResults: 'К результатам', reorderFav: 'Переставить избранное',
     urlShort: 'Введите адрес целиком, например http://example.com/list.m3u',
@@ -101,6 +102,7 @@
     E_TOO_BIG: 'The playlist is too large for the TV. Ask your provider for a smaller one.', E_BAD_URL: 'The address has a mistake in it. Check all of it.',
     E_BAD_GZIP: 'The server sent a damaged archive. Try again later.', E_BUSY: 'The TV is busy right now. Try again in a minute.',
     E_STALL: 'The channel has stopped sending a picture.', E_DROP: 'The channel broke off.', E_FORMAT: 'The TV cannot play this format.',
+    E_REFERRER: 'This channel needs a setting that the TV does not support.',
     E_OPEN: 'The channel could not be opened.', E_PLAYER: 'The TV could not show this channel.', E_OTHER: 'Something went wrong. Try again.',
     busyCancel: 'Back: cancel', nowPlaying: 'Now playing: {name}', toResults: 'To results', reorderFav: 'Rearrange favourites',
     urlShort: 'Enter the full address, for example http://example.com/list.m3u',
@@ -159,6 +161,6 @@
       return i18n.t(RU['E_' + code] ? 'E_' + code : 'E_OTHER');
     },
     /* a channel that does not play: only the reasons that say more than "it may be off" */
-    streamError: function (code) { return /^(FORMAT|BAD_URL|BUSY|STALL|DROP|OPEN|PLAYER)$/.test(code || '') ? i18n.t('E_' + code) : i18n.t('errText'); }
+    streamError: function (code) { return /^(FORMAT|BAD_URL|BUSY|STALL|DROP|OPEN|PLAYER|REFERRER)$/.test(code || '') ? i18n.t('E_' + code) : i18n.t('errText'); }
   };
 })();
