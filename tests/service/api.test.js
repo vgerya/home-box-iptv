@@ -38,6 +38,24 @@ test('lockout after 8 wrong codes, then released; success resets the counter', (
   assert.equal((await call(s, 'GET', '/api/state')).status, 200);
 }));
 
+test('wrong codes from many addresses: new code, a pause for everybody, the app is told', () => withService({ wrongTotal: 20, pauseMs: 700, pollMs: 5000 }, async (s) => {
+  const from = (n, key) => new Promise((resolve, reject) => {
+    require('http').get({ host: '127.0.0.1', port: s.port, path: '/api/state', localAddress: '127.0.0.' + n, headers: { 'X-Key': key }, agent: false }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject);
+  });
+  const waiting = poll(s);
+  await sleep(100);
+  for (let n = 2; n <= 20; n += 1) assert.equal(await from(n, '000000'), 401);
+  assert.equal(await from(50, KEY), 200);
+  assert.equal(await from(21, '000000'), 429);
+  const { key } = await waiting;
+  assert.match(key, /^\d{6}$/);
+  assert.notEqual(key, KEY);
+  assert.equal(await from(51, key), 429, 'a pause for everybody');
+  await sleep(750);
+  assert.equal(await from(51, KEY), 401);
+  assert.equal(await from(51, key), 200);
+}));
+
 test('Host and Origin checks', () => withService({}, async (s) => {
   for (const host of ['evil.example', 'evil.example:8899', '127.0.0.1.evil.example', '.']) {
     assert.equal((await call(s, 'GET', '/api/state', { headers: { Host: host } })).status, 403, host);

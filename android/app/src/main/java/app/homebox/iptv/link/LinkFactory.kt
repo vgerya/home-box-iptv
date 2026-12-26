@@ -31,7 +31,7 @@ internal class LinkBridge(cache: File, private val events: Events, private val t
         events.emit(if (epgRequests.remove(reqId) != null) "epg" else "net", data)
     }
 
-    private val server = LinkServer({ bytes }, store) { events.emit("link", JSONObject().put("cmd", JSONObject(it))) }
+    private val server = LinkServer({ bytes }, store, onInfo = { events.emit("link", JSONObject(it.json())) }) { events.emit("link", JSONObject().put("cmd", JSONObject(it))) }
 
     override fun fetchText(reqId: String, url: String, options: JSONObject) =
         net.fetchText(reqId, url, options.optString("userAgent"), options.optString("referrer"))

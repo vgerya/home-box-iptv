@@ -210,6 +210,13 @@
     })[0] || null;
   }
 
+  // Too many wrong codes: the service has made a new one, the QR code on the screen must follow.
+  function newKey(key) {
+    info = { url: 'http://' + info.ip + ':' + info.port + '/?k=' + key, key: key, ip: info.ip, port: info.port };
+    HB.link.info = info;
+    dispatch({ type: 'link', info: info });
+  }
+
   function pollOnce() {
     if (!base) return Promise.reject(fail('NO_LINK'));
     return request('GET', tv(base, '/tv/poll?app=' + appId + '&ack=' + encodeURIComponent(boot + ':' + lastId)), { timeout: 40000 })
@@ -217,6 +224,7 @@
         if (xhr.status !== 200) throw fail('NET');
         var data = JSON.parse(xhr.responseText);
         if (data.boot !== boot) throw fail('RESTARTED');
+        if (data.key && data.key !== info.key) newKey(data.key);
         return data.commands.reduce(function (p, cmd) {
           return p.then(function () { return handle(cmd); });
         }, Promise.resolve());

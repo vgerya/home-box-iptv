@@ -1,22 +1,56 @@
 package app.homebox.iptv.net
 
+import android.os.Build
+import java.net.InetAddress
+import java.net.Socket
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
+
+/**
+ * Call once at the start of the app, before the first stream. Android 6 ignores res/xml/network.xml, so there the extra
+ * roots are added to the default of HttpsURLConnection, which ExoPlayer uses. Newer versions: nothing to do.
+ */
+fun installTlsRoots() {
+    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.M) HttpsURLConnection.setDefaultSSLSocketFactory(ExtraCa.LazyFactory { ExtraCa.withSystem() })
+}
 
 /**
  * Newer Let's Encrypt and Google roots, missing on Android 6 and 7.0. Used only as a second try after a certificate
  * error, still with full verification (as EXTRA_CA in app/service/service.js).
  */
 internal object ExtraCa {
-    val factory: SSLSocketFactory by lazy {
+    val factory: SSLSocketFactory by lazy { trusting(ROOTS, system = false) }
+
+    /** The roots of the system and the extra ones. Chains and host names are checked by the platform as always. */
+    fun withSystem(extra: List<String> = ROOTS) = trusting(extra, system = true)
+
+    private fun trust(store: KeyStore?) = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+
+    private fun trusting(pems: List<String>, system: Boolean): SSLSocketFactory {
         val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
         val reader = CertificateFactory.getInstance("X.509")
-        ROOTS.forEachIndexed { i, pem -> store.setCertificateEntry("extra$i", reader.generateCertificate(pem.toByteArray().inputStream())) }
-        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
-        SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }.socketFactory
+        pems.forEachIndexed { i, pem -> store.setCertificateEntry("extra$i", reader.generateCertificate(pem.toByteArray().inputStream())) }
+        if (system) trust(null).trustManagers.filterIsInstance<X509TrustManager>().flatMap { it.acceptedIssuers.asList() }
+            .forEachIndexed { i, root -> store.setCertificateEntry("system$i", root) }
+        return SSLContext.getInstance("TLS").apply { init(null, trust(store).trustManagers, null) }.socketFactory
+    }
+
+    /** Reading all roots takes a moment on a slow box: done at the first https connection, not at the start of the app. */
+    class LazyFactory(build: () -> SSLSocketFactory) : SSLSocketFactory() {
+        private val real by lazy(build)
+        override fun getDefaultCipherSuites(): Array<String> = real.defaultCipherSuites
+        override fun getSupportedCipherSuites(): Array<String> = real.supportedCipherSuites
+        override fun createSocket(): Socket = real.createSocket()
+        override fun createSocket(s: Socket?, host: String?, port: Int, autoClose: Boolean): Socket = real.createSocket(s, host, port, autoClose)
+        override fun createSocket(host: String?, port: Int): Socket = real.createSocket(host, port)
+        override fun createSocket(host: String?, port: Int, local: InetAddress?, localPort: Int): Socket = real.createSocket(host, port, local, localPort)
+        override fun createSocket(host: InetAddress?, port: Int): Socket = real.createSocket(host, port)
+        override fun createSocket(host: InetAddress?, port: Int, local: InetAddress?, localPort: Int): Socket = real.createSocket(host, port, local, localPort)
     }
 
     internal val ROOTS = listOf(

@@ -29,6 +29,7 @@ var LIMITS = {
   tvBody: 16 * MB,                 // channel list / state from the app
   queue: 20,                       // commands waiting for the TV
   wrongKeys: 8, lockMs: 5 * 60 * 1000,
+  wrongTotal: 100, pauseMs: 60 * 1000,   // from all addresses together: then a new code and a pause for everybody
   pollMs: 25000,
   redirects: 5,
   idleMs: 20000,                   // no bytes from the remote server
@@ -878,7 +879,7 @@ function freshState() {
     waiter: null, lastSeen: 0,
     adds: dict(), addOrder: [], lastAdd: 0,
     playlists: [], lastHello: 0,
-    wrong: dict(),
+    wrong: dict(), wrongAll: 0, pausedUntil: 0,       // wrong: at most wrongTotal entries
     epgBusy: false, epgQueue: []
   };
 }
@@ -1038,6 +1039,10 @@ function tokenAllowed(token) {
 
 function phoneAllowed(req, res) {
   var ip = plainAddress(req.socket.remoteAddress), now = Date.now(), w = state.wrong[ip];
+  if (state.pausedUntil > now) {
+    refuse(req, res, 429, 'LOCKED', { minutes: Math.ceil((state.pausedUntil - now) / 60000) });
+    return false;
+  }
   if (w && w.until && w.until <= now) { delete state.wrong[ip]; w = null; }
   if (w && w.until) { refuse(req, res, 429, 'LOCKED', { minutes: Math.ceil((w.until - now) / 60000) }); return false; }
   var given = req.headers['x-key'];
@@ -1045,6 +1050,17 @@ function phoneAllowed(req, res) {
   if (sameKey(given, state.key)) { if (w) delete state.wrong[ip]; return true; }
   if (!w) w = state.wrong[ip] = { count: 0, until: 0 };
   w.count += 1;
+  state.wrongAll += 1;
+  if (state.wrongAll >= LIMITS.wrongTotal) {                             // a device that keeps changing its address
+    var old = state.key;
+    while (state.key === old) state.key = randomKey();
+    state.wrong = dict();
+    state.wrongAll = 0;
+    state.pausedUntil = now + LIMITS.pauseMs;
+    if (state.waiter) state.waiter();                                    // the app learns the new code from the poll
+    refuse(req, res, 429, 'LOCKED', { minutes: Math.ceil(LIMITS.pauseMs / 60000) });
+    return false;
+  }
   if (w.count >= LIMITS.wrongKeys) {
     w.until = now + LIMITS.lockMs;
     refuse(req, res, 429, 'LOCKED', { minutes: Math.ceil(LIMITS.lockMs / 60000) });
@@ -1172,7 +1188,7 @@ function tvPoll(req, res, query) {
     clearTimeout(timer);
     if (state.waiter === answer) state.waiter = null;
     state.lastSeen = Date.now();
-    reply(res, 200, { boot: state.boot, commands: state.queue }, { 'Access-Control-Allow-Origin': '*' });
+    reply(res, 200, { boot: state.boot, key: state.key, commands: state.queue }, { 'Access-Control-Allow-Origin': '*' });
   }
   if (state.queue.length) return answer();
   state.waiter = answer;

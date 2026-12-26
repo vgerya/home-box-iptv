@@ -96,7 +96,37 @@ class NetTest {
             "https://b.tv/ т" to "https://b.tv/ т")) assertEquals(to, want, Downloader.resolve("http://a.tv:81/d/p?q=1", to))
     }
 
-    @Test fun extraRoots() { assertEquals(4, ExtraCa.ROOTS.size); assertNotNull(ExtraCa.factory) }
+    @Test fun extraRoots() { assertEquals(4, ExtraCa.ROOTS.size); assertNotNull(ExtraCa.factory); assertNotNull(ExtraCa.withSystem()) }
+
+    /** The default for Android 6: one more root is trusted, everything else is checked as before. */
+    @Test fun extraRootsKeepTheChecks() {
+        fun certificate(name: String): Pair<javax.net.ssl.SSLServerSocket, String> {
+            val file = File(dir, "$name.ks")
+            val tool = File(System.getProperty("java.home"), "bin/keytool").path
+            assertEquals(0, ProcessBuilder(tool, "-genkeypair", "-alias", "a", "-keyalg", "EC", "-dname", "CN=$name", "-ext", "SAN=dns:$name", "-storetype", "PKCS12",
+                "-keystore", file.path, "-storepass", "secret").redirectErrorStream(true).redirectOutput(File(dir, "log")).start().waitFor())
+            val store = java.security.KeyStore.getInstance("PKCS12").apply { file.inputStream().use { load(it, "secret".toCharArray()) } }
+            val keys = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, "secret".toCharArray()) }
+            val server = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }.serverSocketFactory.createServerSocket(0) as javax.net.ssl.SSLServerSocket
+            kotlin.concurrent.thread(isDaemon = true) {
+                while (!server.isClosed) try { server.accept().use { c -> Upstream.head(c.getInputStream()); c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray()) } } catch (e: Exception) { /* refused by the client */ }
+            }
+            val pem = "-----BEGIN CERTIFICATE-----\n" + java.util.Base64.getMimeEncoder().encodeToString(store.getCertificate("a").encoded) + "\n-----END CERTIFICATE-----\n"
+            return server to pem
+        }
+        val (good, goodPem) = certificate("localhost")
+        val (other, otherPem) = certificate("other.example")
+        fun url(s: java.net.ServerSocket) = "https://localhost:${s.localPort}/"
+        val before = javax.net.ssl.HttpsURLConnection.getDefaultSSLSocketFactory()
+        try {
+            assertEquals("TLS", get(url(good)))
+            javax.net.ssl.HttpsURLConnection.setDefaultSSLSocketFactory(ExtraCa.LazyFactory { ExtraCa.withSystem(ExtraCa.ROOTS + goodPem + otherPem) })
+            assertEquals("ok", get(url(good)))
+            assertEquals("the name must match", "TLS", get(url(other)))
+            javax.net.ssl.HttpsURLConnection.setDefaultSSLSocketFactory(ExtraCa.LazyFactory { ExtraCa.withSystem() })
+            assertEquals("an unknown root stays unknown", "TLS", get(url(good)))
+        } finally { javax.net.ssl.HttpsURLConnection.setDefaultSSLSocketFactory(before); good.close(); other.close() }
+    }
 
     @Test fun playlistsBecomeUtf8() {
         val store = DlStore(dir)

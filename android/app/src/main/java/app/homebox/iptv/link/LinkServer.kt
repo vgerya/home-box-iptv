@@ -33,11 +33,15 @@ class LinkServer(
     private val page: () -> ByteArray,
     private val store: DlStore,
     private val options: Options = Options(),
+    /** The code has changed while the server runs: show the new QR code. */
+    private val onInfo: (Info) -> Unit = {},
     private val onCommand: (String) -> Unit
 ) {
     class Options(
         val firstPort: Int = 8899, val lastPort: Int = 8909, val key: String? = null,
         val wrongKeys: Int = 8, val lockMs: Long = 5 * 60000L,
+        /** From all addresses together, for a device that keeps changing its own: then a new code and a pause for everybody. */
+        val wrongTotal: Int = 100, val pauseMs: Long = 60000L,
         val jsonBody: Int = 256 * 1024, val textBody: Long = 60L * 1024 * 1024, val queue: Int = 20,
         val readMs: Int = 20000, val requestMs: Long = 10 * 60000L
     )
@@ -65,7 +69,9 @@ class LinkServer(
     private val adds = LinkedHashMap<Long, Add>()
     private var lastAdd = 0L
     private var playlists: List<Map<String, Any?>> = emptyList()
-    private val wrong = HashMap<String, Wrong>()
+    private val wrong = HashMap<String, Wrong>()                                  // at most wrongTotal entries
+    private var wrongAll = 0
+    private var pausedUntil = 0L
     private var lastHello = 0L
     private var ready = false                                                    // the page listens
     private var visible = true
@@ -86,17 +92,20 @@ class LinkServer(
                     try { one.reuseAddress = true; one.bind(InetSocketAddress(port), 32); s = one; break } catch (e: IOException) { one.close() }
                 }
                 if (s == null) return null
-                key = options.key ?: random.nextInt(1000000).toString().padStart(6, '0')          // format() writes other digits in some languages
+                key = options.key ?: newKey()
                 // Not from 1: after a restart an old number must never mean a new playlist.
                 nextId = (random.nextInt(1000000000) + 1) * 1000L
-                wrong.clear()
+                wrong.clear(); wrongAll = 0; pausedUntil = 0
                 socket = s
                 Thread({ accept(s) }, "homebox-link").apply { isDaemon = true }.start()
             }
-            val ip = lanAddress(); val port = socket!!.localPort
-            return Info("http://$ip:$port/?k=$key", key, ip, port)
+            return info(socket!!)
         }
     }
+
+    private fun info(s: ServerSocket): Info { val ip = lanAddress(); return Info("http://$ip:${s.localPort}/?k=$key", key, ip, s.localPort) }
+
+    private fun newKey() = random.nextInt(1000000).toString().padStart(6, '0')   // format() writes other digits in some languages
 
     fun stop() {
         val sockets = synchronized(lock) {
@@ -195,7 +204,9 @@ class LinkServer(
         return id
     }
 
-    private fun deliver() { try { commands.execute { sendAll() } } catch (e: RejectedExecutionException) { /* closed */ } }
+    private fun deliver() = later { sendAll() }
+
+    private fun later(work: () -> Unit) { try { commands.execute(work) } catch (e: RejectedExecutionException) { /* closed */ } }
 
     private fun sendAll() {
         while (true) {
@@ -317,6 +328,7 @@ class LinkServer(
     private fun authorize(req: Request, c: Socket) = synchronized(lock) {
         val ip = c.inetAddress.hostAddress ?: ""
         val now = System.nanoTime() / 1000000
+        if (pausedUntil > now) throw Refuse(429, "LOCKED", mapOf("minutes" to (pausedUntil - now + 59999) / 60000))
         var w = wrong[ip]
         if (w != null && w.until != 0L && w.until <= now) { wrong.remove(ip); w = null }
         if (w != null && w.until != 0L) throw Refuse(429, "LOCKED", mapOf("minutes" to (w.until - now + 59999) / 60000))
@@ -325,6 +337,16 @@ class LinkServer(
         if (MessageDigest.isEqual(given.toByteArray(), key.toByteArray())) { wrong.remove(ip); return@synchronized }
         if (w == null) { w = Wrong(); wrong[ip] = w }
         w.count += 1
+        wrongAll += 1
+        if (wrongAll >= options.wrongTotal) {
+            var next = newKey()
+            while (next == key) next = newKey()
+            key = next
+            wrong.clear(); wrongAll = 0
+            pausedUntil = now + options.pauseMs
+            socket?.let { s -> val i = info(s); later { onInfo(i) } }
+            throw Refuse(429, "LOCKED", mapOf("minutes" to (options.pauseMs + 59999) / 60000))
+        }
         if (w.count >= options.wrongKeys) {
             w.until = now + options.lockMs
             throw Refuse(429, "LOCKED", mapOf("minutes" to (options.lockMs + 59999) / 60000))

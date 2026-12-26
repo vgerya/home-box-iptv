@@ -77,6 +77,29 @@ class LinkServerTest {
         assertEquals(200, call("GET", "/api/state").status)
     }
 
+    @Test fun manyAddressesTogether() {
+        // 127.0.0.x: every try comes from another address
+        val shown = LinkedBlockingQueue<LinkServer.Info>()
+        val o = LinkServer.Options(firstPort = 18899, lastPort = 18960, key = key, wrongTotal = 20, pauseMs = 700)
+        server = LinkServer({ ByteArray(0) }, store, o, onInfo = { shown.add(it) }) { got.add(Json.parseObject(it)!!) }
+        port = server!!.start()!!.port
+        fun from(n: Int, k: String) = Socket(java.net.InetAddress.getByName("127.0.0.1"), port, java.net.InetAddress.getByName("127.0.0.$n"), 0).use { c ->
+            c.getOutputStream().write("GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Key: $k\r\n\r\n".toByteArray())
+            String(c.getInputStream().readBytes()).substring(9, 12).toInt()
+        }
+        for (n in 2..20) assertEquals(401, from(n, "000000"))
+        assertEquals(200, from(50, key))
+        assertEquals(429, from(21, "000000"))
+        val info = shown.poll(5, TimeUnit.SECONDS)!!
+        assertNotEquals(key, info.key)
+        assertTrue(info.url.endsWith("?k=" + info.key))
+        assertEquals("a pause for everybody", 429, from(51, info.key))
+        Thread.sleep(800)
+        assertEquals("the old code is gone", 401, from(51, key))
+        assertEquals(200, from(51, info.key))
+        assertEquals("the server gives the same", info.url, server!!.start()!!.url)
+    }
+
     @Test fun host() {
         begin()
         for (h in listOf("evil.example", "evil.example:8899", "127.0.0.1.evil.example", "", ".")) assertEquals(h, "403 BAD_HOST", code(call("GET", "/api/state", host = h)))

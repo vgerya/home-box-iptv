@@ -1,5 +1,5 @@
 """link.js against a fake `tizen`: launch order, fallback to launch(), null after about 8 s, late start of the service."""
-import functools, http.server, os, subprocess, tempfile, threading, time
+import functools, http.client, http.server, os, subprocess, tempfile, threading, time
 from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PORT = 8977
@@ -26,6 +26,11 @@ with sync_playwright() as pw:
     service = subprocess.Popen(['node', ROOT + '/app/service/service.js'], env=dict(os.environ, HB_PORT=str(PORT), HB_KEY='123456'), stdout=subprocess.DEVNULL)
     try:
         page.wait_for_function("cmds.some(c => c.type === 'link' && c.info.key === '123456') && HB.link.available", timeout=25000)
+        # 100 wrong codes from many addresses: the QR code on the TV must follow the new one
+        for i in range(100):
+            c = http.client.HTTPConnection('127.0.0.1', PORT, source_address=('127.0.1.%d' % (i + 1), 0))
+            c.request('GET', '/api/state', headers={'X-Key': '000000'}); c.getresponse().read(); c.close()
+        page.wait_for_function("cmds.some(c => c.type === 'link' && c.info.key !== '123456') && HB.link.info.key !== '123456' && HB.link.info.url.endsWith(HB.link.info.key)", timeout=5000)
         service.kill(); service.wait()
         # the service is still running and guarded by the secret of the previous start of the app: no launch needed
         token = page.evaluate("localStorage.getItem('homebox.token')")
