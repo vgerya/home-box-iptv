@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name" translatable="false">Home Box IPTV</string>
     <string name="page_failed">The app could not start. Update Android System WebView and try again.</string>
+    <string name="webview_update">Update WebView</string>
+    <string name="try_again">Try again</string>
 </resources>

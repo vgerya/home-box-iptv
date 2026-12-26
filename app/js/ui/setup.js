@@ -123,8 +123,9 @@
       { t: t('aspect'), v: t(g('aspect', 'fit')), f: ui.nextAspect },
       { t: t('language'), v: HB.i18n.lang === 'ru' ? 'Русский' : 'English', f: function () { var l = HB.i18n.lang === 'ru' ? 'en' : 'ru'; HB.i18n.set(l); HB.store.set('lang', l); ui.rehint(); if (HB.demo && HB.demo.relabel) HB.demo.relabel(); } },
       { t: t('clock'), v: t(g('clock', 'h24')), f: function () { var v = g('clock', 'h24') === 'h24' ? 'h12' : 'h24'; HB.store.set('clock', v); HB.i18n.setClock(v); ui.tickClock(); } },
+    ].concat(HB.native && HB.native.info.touchscreen ? [{ t: t('viewAs'), v: t('viewTv'), f: function () { HB.native.setMode('touch'); } }] : [], [
       { t: t('about'), f: function () { ui.dialog({ wide: true, title: 'Home Box IPTV', text: t('aboutText') + (window.HB_DEMO ? ' ' + t('demoNote') : ''), items: [{ t: t('close') }] }); } }
-    ], S.op.index);
+    ]), S.op.index);
     shrink(S.pl); shrink(S.op);
   };
   function shrink(v) { v.host.style.height = Math.min(v.items.length * 112, 672) + 'px'; }

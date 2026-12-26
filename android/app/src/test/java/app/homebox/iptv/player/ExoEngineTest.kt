@@ -59,6 +59,7 @@ class ExoEngineTest {
             override fun size(w: Int, h: Int) {}
             override fun subtitle(text: String) {}
             override fun pausedBySystem() {}
+            override fun notice(code: String) {}
         })
         val end = System.currentTimeMillis() + 15_000
         while (!until(out) && System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(10) }
@@ -82,5 +83,6 @@ class ExoEngineTest {
         run("http://$base/live/1") { asked.any { a -> a.startsWith("/live/seg7.ts") } }
         assertTrue(asked.toString(), asked.any { it.startsWith("/live/seg7.ts") })
     }
+    @Test fun bufferFollowsTheHeap() { assertEquals(24 shl 20, ExoEngine.bufferBytes(96L shl 20)); assertEquals(64 shl 20, ExoEngine.bufferBytes(512L shl 20)) }
     @Test fun aWebPageIsNotAStream() = assertEquals(listOf("FORMAT"), run("http://$base/page.ts") { it.isNotEmpty() })
 }

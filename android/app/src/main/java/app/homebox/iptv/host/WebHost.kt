@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -37,7 +38,8 @@ class WebHost(
     private val bridge: Any,
     private val download: (String) -> Download?,
     private val onPageStart: () -> Unit,
-    private val onGiveUp: () -> Unit,
+    /** true: the page cannot be shown; false: it has come after all. */
+    private val onTrouble: (Boolean) -> Unit,
 ) : Events {
     private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = null
@@ -48,6 +50,8 @@ class WebHost(
     private var launched = false
     private var opened = false
 
+    private val late = Runnable { if (!ready) onTrouble(true) }
+
     val isReady get() = ready
     val view: View? get() = web
 
@@ -55,6 +59,19 @@ class WebHost(
         if (launched) onPageStart()                      // after a crash; files shared before the first start stay
         launched = true
         opened = false
+        main.removeCallbacks(late)
+        /* no WebView installed, or it is being updated right now */
+        try { create() } catch (e: Throwable) {
+            Log.w("HomeBox", "WebView", e)
+            runCatching { destroy() }
+            onTrouble(true)
+            return
+        }
+        /* a WebView too old for the page reports nothing at all; a slow box may still come later */
+        main.postDelayed(late, PAGE_TIMEOUT)
+    }
+
+    private fun create() {
         val w = WebView(activity)
         web = w
         root.addView(w, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -88,6 +105,8 @@ class WebHost(
     /** The page has its listeners in place. */
     fun pageReady() = main.post {
         ready = true
+        main.removeCallbacks(late)
+        onTrouble(false)
         val all = ArrayList(queue)
         queue.clear()
         all.forEach { run(it) }
@@ -113,6 +132,7 @@ class WebHost(
     fun resume() { web?.onResume() }
 
     fun destroy() {
+        main.removeCallbacks(late)
         ready = false
         repeats = 0
         web?.let { root.removeView(it); it.removeJavascriptInterface("HBNative"); it.destroy() }
@@ -148,7 +168,7 @@ class WebHost(
             val now = SystemClock.elapsedRealtime()
             crashes.addLast(now)
             while (now - crashes.first() > 60_000) crashes.removeFirst()
-            if (crashes.size > 3) onGiveUp() else start()
+            if (crashes.size > 3) { crashes.clear(); onTrouble(true) } else start()
             return true
         }
     }
@@ -168,6 +188,7 @@ class WebHost(
     }
 
     companion object {
+        const val PAGE_TIMEOUT = 15_000L
         const val HOST = "appassets.androidplatform.net"      // reserved by Google for this use, never resolves
         const val ORIGIN = "https://$HOST"
         const val CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; " +

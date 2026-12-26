@@ -2,7 +2,7 @@
 import json, pathlib, subprocess, sys, time
 from playwright.sync_api import sync_playwright
 R = pathlib.Path(__file__).resolve().parents[2]
-PORT = 9217
+PORT = int(__import__("os").environ.get("HB_PORT", 9237))
 srv = subprocess.Popen(['node', str(R / 'android/web/dev/serve.js'), str(PORT)], stdout=subprocess.PIPE); srv.stdout.readline()
 fails = []
 def ok(c, m): print(('ok   ' if c else 'FAIL ') + m); None if c else fails.append(m)
@@ -41,7 +41,14 @@ try:
         c = p.evaluate("""async()=>{const s={cancelled:false};const p=HB.store.addPlaylist({source:{type:'url',url:location.origin+'/sample/100.m3u'},signal:s});s.cancelled=true;try{await p}catch(e){return e.code}}""")
         ok(c == 'CANCELLED', 'cancel')
         c = p.evaluate("async()=>{try{await HB.store.addPlaylist({source:{type:'url',url:location.origin+'/nothing.m3u'}})}catch(e){return e.code}}"); ok(c == 'HTTP_404', 'error code from the app ' + str(c))
-        k = p.evaluate("""()=>new Promise(r=>{HBMock.shareFile('#EXTM3U','a.m3u');setTimeout(()=>HB.native.on('shared',d=>HB.native.readText(d.token).then(r)),100)})"""); ok(k == '#EXTM3U', 'a shared file waits for its listener')
+        k = p.evaluate("""()=>new Promise(r=>{HBMock.shareFile('#EXTM3U','a.m3u');setTimeout(()=>{const off=HB.native.on("shared",d=>{off();HB.native.readText(d.token).then(r)})},100)})"""); ok(k == '#EXTM3U', 'a shared file waits for its listener')
+        n = p.evaluate("()=>{HB.player.play(HB.ui.data.channels[0])}"); p.evaluate("HBMock.noAudio()"); p.wait_for_timeout(200)
+        ok('звук' in p.evaluate("HB.ui.toastEl.textContent"), 'toast about sound that cannot be played')
+        c = p.evaluate("async()=>{HB.native._emit('shared',JSON.stringify({token:'zz',name:'a',size:7e7}));try{await HB.native.readFile('zz')}catch(e){return e.code}}"); ok(c == 'TOO_BIG', 'too big a file')
+        ok(p.evaluate("()=>{HB.native._emit('reader',{reader:true});return HB.native.info.reader}"), 'TalkBack is passed on')
+        p.evaluate("HB.ui.go('settings',{},'all')"); p.wait_for_timeout(200)
+        i = p.evaluate("HB.ui.screens.settings.op.items.findIndex(x=>x.v==='Для пульта')"); p.evaluate("i=>HB.ui.screens.settings.op.items[i].f()", i)
+        ok(p.evaluate("HBMock.calls.some(c=>c[0]==='setMode'&&c[1]==='touch')"), 'way back to the touch page')
         ok(not errs, 'no script errors %s' % errs)
         b.close()
 finally: srv.terminate()

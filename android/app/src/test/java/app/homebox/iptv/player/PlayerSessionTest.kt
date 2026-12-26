@@ -36,7 +36,13 @@ class PlayerSessionTest {
     private val clock = Clock()
     private val engine = Fake()
     private val out = ArrayList<String>()
-    private val s = PlayerSession(engine, clock) { e ->
+    private object Focus : Sound {
+        var allow = true; var held = false; var asked = 0
+        override fun take(): Boolean { if (!held) { asked++; held = allow }; return held }
+        override fun give() { held = false }
+    }
+    private val sound = Focus.apply { allow = true; held = false; asked = 0 }
+    private val s = PlayerSession(engine, clock, sound) { e ->
         out += "${e.gen}:${e.state}" + (e.code?.let { "/$it" } ?: "") + (if (e.attempt > 0) "#${e.attempt}" else "") + (e.paused?.let { "=$it" } ?: "")
     }
     private fun ch(gen: Long) = Channel(gen, "c$gen", "n", "http://h/$gen")
@@ -86,6 +92,31 @@ class PlayerSessionTest {
         s.resume(); assertEquals("resume", engine.log.last())
         assertEquals(listOf("1:playing", "1:pause=true", "1:pause=false"), out)
     }
+    @Test fun refusedSoundIsAPauseNotAnError() {
+        sound.allow = false
+        s.play(ch(1)); clock.tick(60_000)
+        assertEquals(listOf("1:pause=true"), out); assertTrue(s.paused); assertEquals(0, engine.sinks.size)
+        s.resume(); assertEquals("1:pause=true", out.last()); assertTrue(s.paused)
+        sound.allow = true
+        s.resume(); engine.sink.playing(); assertEquals("1:playing", out.last())
+    }
+    @Test fun callWhileOpening() {
+        s.play(ch(1)); clock.tick(300); sound.held = false; s.soundLost(true)
+        engine.sink.playing(); clock.tick(25_000)
+        assertEquals(listOf("1:pause=true"), out); assertEquals("pause", engine.log.last())
+        s.soundBack(); assertEquals("resume", engine.log.last()); assertEquals(listOf("1:pause=true", "1:pause=false", "1:playing"), out)
+    }
+    @Test fun streamLostWhilePausedWaitsForPlay() {
+        start(1); s.soundLost(false); engine.sink.fail("NET"); clock.tick(60_000); assertEquals(1, engine.sinks.size)
+        s.soundBack(); assertTrue(s.paused); s.resume(); assertEquals(2, engine.sinks.size)
+    }
+    @Test fun soundIsHeldOverZapsAndReconnects() {
+        start(1); s.play(ch(2)); clock.tick(300); engine.sink.fail("NET"); clock.tick(1000); engine.sink.playing()
+        assertEquals(1, sound.asked); assertTrue(sound.held)
+        s.pause(); assertFalse(sound.held); s.resume(); assertTrue(sound.held); s.stop(); assertFalse(sound.held)
+    }
+    @Test fun callThatCoversTheApp() { start(1); s.soundLost(true); s.suspend(); assertFalse(s.paused); s.wake(); assertEquals(2, engine.sinks.size) }
+    @Test fun pauseWhileReconnecting() { start(1); engine.sink.fail("NET"); s.pause(); clock.tick(60_000); assertEquals(1, engine.sinks.size); s.resume(); assertEquals(2, engine.sinks.size) }
     @Test fun longPauseOpensAgain() { start(1); engine.sink.pausedBySystem(); assertTrue(s.paused); clock.tick(60_000); s.resume(); assertEquals(2, engine.sinks.size) }
     @Test fun hideAndShow() {
         start(1); s.suspend(); assertEquals("close", engine.log.last())

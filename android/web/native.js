@@ -3,7 +3,7 @@
  * Nothing here runs unless window.HBNative exists (the app, or dev/native-mock.js in a desktop browser).
  *
  * HB.native
- *   .info            {mode:'tv'|'touch', sdk, version, lang, pip:boolean, fontScale:0.85..1.3, safe:{top,bottom,left,right}} CSS px, kept up to date
+ *   .info            {mode:'tv'|'touch', sdk, version, lang, pip:boolean, reader:boolean (TalkBack), fontScale:0.85..1.3, safe:{top,bottom,left,right}} CSS px, kept up to date
  *                    (when fontScale changes the window gets a 'resize' event)
  *   .on(event, cb)   -> function that unsubscribes. Events:
  *       'back'       the system Back. Return true when handled; when nobody does, the app closes (TV: Back goes to the TV UI).
@@ -14,12 +14,16 @@
  *       'key'        {name, down, repeat}   HB.keys names. In touch mode only 'chup'/'chdown' (headset, small window, lock screen).
  *       'orientation' {landscape:boolean}
  *   .readFile(token) -> Promise<ArrayBuffer>    contents of a shared or picked file; a token works once
+ *                       Rejects with code 'TOO_BIG' above 60 MB.
  *                       (give the text to HB.store.addPlaylist: HB.native.readText(token) -> Promise<string>)
  *   .pickFile()  .paste() -> string (call it from a tap)  .exit()
+ *   .setMode('auto'|'tv'|'touch')   which page to show; the app starts the other page at once and remembers it.
+ *                       .info.setting is the present choice, .info.touchscreen says whether there is a touch screen
  *   .orientation('auto'|'landscape'|'portrait')  .immersive(bool)  .keepScreenOn(bool)  .haptic()  .openUrl(url)
  *   .meta({title, subtitle})   what the small window and the lock screen show; the channel name is set by play()
  *
- * HB.player is replaced: same API as on the TV, kind 'android'. The video lies UNDER the page: whatever covers its
+ * HB.player is replaced: same API as on the TV, kind 'android'. 'pause' may also come while a channel is loading (a phone
+ * call): resume() tries again. on('notice', {code:'NO_AUDIO'}): no sound can be decoded; native.js shows the toast. The video lies UNDER the page: whatever covers its
  * rectangle must be transparent; rounded corners are painted by the page over it. setRect(rect, ms) may be animated.
  * HB.link is replaced: same API as on the TV. In touch mode start() resolves to null, fetchText and fetchEpg work.
  */
@@ -73,7 +77,15 @@
   }
   function dl(token) { return root.location.origin + '/dl/' + encodeURIComponent(token); }
 
+  var MAX_FILE = 60 * 1024 * 1024, big = {};
   function readFile(token) {
+    if (big[token]) { delete big[token]; N.drop(token); return Promise.reject(fail('TOO_BIG')); }
+    return load(token).then(function (b) {
+      if (b.byteLength > MAX_FILE) throw fail('TOO_BIG');
+      return b;
+    });
+  }
+  function load(token) {
     return root.fetch(dl(token)).then(function (r) {
       if (!r.ok) throw fail('NET');
       return r.arrayBuffer();
@@ -106,6 +118,11 @@
     (P.subs[evt] = P.subs[evt] || []).push(cb);
     return function () { P.subs[evt] = P.subs[evt].filter(function (f) { return f !== cb; }); };
   }
+  /* the toast of whichever page is shown */
+  function say(key) {
+    var show = HB.m && HB.m.toast || HB.ui && HB.ui.toast;
+    if (show) show(HB.i18n.t(key), null, 5000);
+  }
   function pEmit(evt, a, b) {
     (P.subs[evt] || []).slice().forEach(function (f) { try { f(a, b); } catch (e) { if (root.console) console.error(e); } });
   }
@@ -122,6 +139,10 @@
   function playerEvent(e) {
     if (e.gen !== P.gen) return;                       /* about a channel that has been left already */
     if (e.state === 'pause') return pPaused(!!e.paused);
+    if (e.state === 'notice') {
+      if (e.code === 'NO_AUDIO' && P.noAudio !== P.ch.id) { P.noAudio = P.ch.id; say('noAudio'); }   /* once, not after every reconnect */
+      return pEmit('notice', { code: e.code });
+    }
     if (e.state === 'subtitle') return pEmit('subtitle', { text: e.text || '', duration: 0 });
     if (e.w) { P.w = e.w; P.h = e.h; }
     if (e.state === 'size') return;
@@ -248,7 +269,7 @@
 
   function fetchText(url, o) {
     return request(function (id) { N.fetchText(id, url, JSON.stringify({ userAgent: o && o.userAgent, referrer: o && o.referrer })); }, o && o.signal)
-      .then(readFile);
+      .then(load);
   }
 
   /* NDJSON of the guide: {"m":{id:key}}, {"k":key,"p":[...]}, {"end":1,"from","to"}; read in slices of a few ms */
@@ -316,6 +337,7 @@
     if (evt === 'net' || evt === 'epg') return settle(d.reqId, d);
     if (evt === 'link') return linkEvent(d);
     if (evt === 'font') { info.fontScale = d.fontScale; root.dispatchEvent(new Event('resize')); return null; }
+    if (evt === 'reader') { info.reader = !!d.reader; return null; }
     if (evt === 'safe') info.safe = { top: d.top, bottom: d.bottom, left: d.left, right: d.right };
     if (evt === 'key' && !emit('key', d)) { if (tv) type(d); return null; }
     if (evt === 'key') return null;
@@ -324,6 +346,7 @@
       if (tv) { type({ name: 'back', down: true }); type({ name: 'back', down: false }); } else N.exit();
       return null;
     }
+    if (d.token && d.size > MAX_FILE) big[d.token] = 1;
     emit(evt, d);
     return null;
   }
@@ -331,6 +354,7 @@
   HB.native = {
     info: info, on: on, _emit: receive, readFile: readFile, readText: readText,
     exit: function () { N.exit(); },
+    setMode: function (m) { N.setMode(m); },
     pickFile: function () { N.pickFile(); },
     paste: function () { return N.paste() || ''; },
     orientation: function (o) { N.orientation(o); },

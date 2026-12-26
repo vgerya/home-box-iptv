@@ -23,6 +23,7 @@
     row(t('aspect'), t(g('aspect', 'fit')), M.pickAspect);
     row(t('language'), HB.i18n.lang === 'ru' ? 'Русский' : 'English', pick(t('language'), [['ru', 'Русский'], ['en', 'English']], HB.i18n.lang, function (v) { HB.i18n.set(v); HB.store.set('lang', v); M.relabel(); }));
     row(t('clock'), t(g('clock', 'h24')), pick(t('clock'), [['h24', t('h24')], ['h12', t('h12')]], g('clock', 'h24'), function (v) { HB.store.set('clock', v); HB.i18n.setClock(v); M.lists.tick(); }));
+    if (M.has('setMode')) row(t('viewAs'), t('viewTouch'), pick(t('viewAs'), [['touch', t('viewTouch')], ['tv', t('viewTv')]], 'touch', function (v) { if (v === 'tv') M.call('setMode', v); }));
     row(t('aboutTitle'), '', function () { var i = M.info(); M.sheet({ title: 'Home Box IPTV', sub: i.version ? t('version', { v: i.version }) : '', text: t('aboutText') + (window.HB_DEMO ? ' ' + t('demoNote') : ''), items: [{ t: t('close') }] }); });
     S.sc.scrollTop = st;
   };
@@ -128,6 +129,6 @@
     if (e.text) { A.take(e.text); M.toast(t('shared')); } else if (e.token) A.token(e);
   };
   A.token = function (e) {
-    A.choose('file'); return HB.native.readFile(e.token).then(function (b) { if (b.byteLength > MAX) return say(A.fh, t('tooBig'), 'bad'); return A.gotBytes(e.name, b); }).catch(function () { say(A.fh, HB.i18n.t('E_FILE'), 'bad'); });
+    A.choose('file'); return HB.native.readFile(e.token).then(function (b) { if (b.byteLength > MAX) return say(A.fh, t('tooBig'), 'bad'); return A.gotBytes(e.name, b); }).catch(function (x) { say(A.fh, x && x.code === 'TOO_BIG' ? t('tooBig') : HB.i18n.t('E_FILE'), 'bad'); });
   };
 })();

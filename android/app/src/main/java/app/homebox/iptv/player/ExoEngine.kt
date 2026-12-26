@@ -42,21 +42,24 @@ class ExoEngine(private val context: Context, private val box: VideoBox) : Engin
     private var player: ExoPlayer? = null
     private var listener: Player.Listener? = null
     private var aspect = "fit"
+    private var volume = 1f
 
     /** Read by the page from another thread. */
     @Volatile var tracksJson = "[]"; private set
 
     private fun player(): ExoPlayer = player ?: ExoPlayer.Builder(context)
         .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
-        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 40_000, 1_000, 3_000).build())
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 40_000, 1_000, 3_000)
+            .setTargetBufferBytes(bufferBytes(Runtime.getRuntime().maxMemory())).build())
         .build().also {
             it.setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), false)   // see SoundFocus
             it.setHandleAudioBecomingNoisy(true)
             it.setVideoSurfaceView(box.surface)
             it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
                 .setPreferredAudioLanguage(Locale.getDefault().language)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            it.volume = volume
             player = it
             applyAspect()
         }
@@ -76,6 +79,7 @@ class ExoEngine(private val context: Context, private val box: VideoBox) : Engin
         val l = object : Player.Listener {
             private var shown = false
             private var behind = 0
+            private var told = false
 
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
@@ -92,12 +96,16 @@ class ExoEngine(private val context: Context, private val box: VideoBox) : Engin
                 box.setRatio(s.width * s.pixelWidthHeightRatio / s.height)
                 sink.size(s.width, s.height)
             }
-            override fun onTracksChanged(t: Tracks) { tracksJson = describe(t).toString() }
+            override fun onTracksChanged(t: Tracks) {
+                tracksJson = describe(t).toString()
+                /* MP2 and AC-3 are common in IPTV and many phones cannot decode them */
+                val sound = t.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                if (!told && sound.isNotEmpty() && sound.none { it.isSupported }) { told = true; sink.notice("NO_AUDIO") }
+            }
             override fun onCues(g: CueGroup) =
                 sink.subtitle(g.cues.mapNotNull { it.text?.toString() }.filter { it.isNotBlank() }.joinToString("\n"))
             override fun onPlayWhenReadyChanged(play: Boolean, reason: Int) {
-                if (!play && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY ||
-                        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)) sink.pausedBySystem()
+                if (!play && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) sink.pausedBySystem()   // headphones unplugged
             }
             override fun onPlayerError(e: PlaybackException) {
                 if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && behind++ < 3) {
@@ -171,6 +179,8 @@ class ExoEngine(private val context: Context, private val box: VideoBox) : Engin
         player?.run { stop(); clearMediaItems() }
     }
 
+    fun quiet(on: Boolean) { volume = if (on) 0.25f else 1f; player?.volume = volume }
+
     override fun pause() { player?.playWhenReady = false }
     override fun resume() {
         player?.run { if (isCurrentMediaItemLive) seekToDefaultPosition(); playWhenReady = true }
@@ -223,6 +233,9 @@ class ExoEngine(private val context: Context, private val box: VideoBox) : Engin
     }
 
     companion object {
+        /** Old TV boxes give an app 96-128 MB in all. */
+        fun bufferBytes(heap: Long) = minOf(64L * 1024 * 1024, heap / 4).toInt()
+
         const val USER_AGENT = "HomeBoxIPTV/1.0 (Android)"
         private val TYPES = linkedMapOf("AUDIO" to C.TRACK_TYPE_AUDIO, "TEXT" to C.TRACK_TYPE_TEXT)
     }

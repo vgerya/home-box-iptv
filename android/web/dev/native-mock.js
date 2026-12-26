@@ -81,7 +81,7 @@
   }
 
   var api = {
-    info: function () { return JSON.stringify({ mode: mode, sdk: 35, version: 'mock', lang: navigator.language, pip: mode === 'touch', fontScale: +q.get('font') || 1, safe: safe }); },
+    info: function () { return JSON.stringify({ mode: mode, sdk: 35, version: 'mock', lang: navigator.language, pip: mode === 'touch', fontScale: +q.get('font') || 1, setting: 'auto', touchscreen: true, safe: safe }); },
     ready: function () {},
     play: function (s) {
       var o = JSON.parse(s), k;
@@ -119,7 +119,7 @@
     },
     linkStart: function () { if (mode === 'tv') setTimeout(function () { emit('link', { url: 'http://192.168.1.50:8899/?k=482913', key: '482913', ip: '192.168.1.50', port: 8899 }); }, 200); },
     linkReport: function () {}, linkAck: function () {},
-    exit: function () {}, pickFile: function () { emit('file', { token: keep('#EXTM3U\n#EXTINF:-1 group-title="Файл",Канал из файла\nhttp://mock/1.m3u8\n'), name: 'list.m3u' }); },
+    exit: function () {}, setMode: function () {}, pickFile: function () { emit('file', { token: keep('#EXTM3U\n#EXTINF:-1 group-title="Файл",Канал из файла\nhttp://mock/1.m3u8\n'), name: 'list.m3u' }); },
     paste: function () { return window.HBMock.clipboard; },
     orientation: function () {}, immersive: function () {}, keepScreenOn: function () {}, haptic: function () {}, openUrl: function () {}
   };
@@ -132,6 +132,7 @@
     back: function () { emit('back', {}); },
     share: function (s) { emit('shared', { text: s }); },
     shareFile: function (s, name) { emit('shared', { token: keep(s), name: name || 'list.m3u' }); },
+    noAudio: function () { emit('player', { gen: S.gen, state: 'notice', code: 'NO_AUDIO' }); },
     key: function (name) { emit('key', { name: name, down: true, repeat: false }); emit('key', { name: name, down: false, repeat: false }); },
     pip: function (on) { emit('pip', { active: !!on }); },
     safe: function (s) { emit('safe', s); },

@@ -25,6 +25,7 @@ class Bridge(private val app: App, private val link: () -> LinkApi) {
         fun aspect(value: String)
         fun meta(title: String, subtitle: String)
         fun exit()
+        fun setMode(value: String)
         fun pickFile()
         fun orientation(value: String)
         fun immersive(on: Boolean)
@@ -70,6 +71,7 @@ class Bridge(private val app: App, private val link: () -> LinkApi) {
 
     /* system */
     @JavascriptInterface fun exit() = ui { exit() }
+    @JavascriptInterface fun setMode(value: String) = ui { setMode(value) }
     @JavascriptInterface fun pickFile() = ui { pickFile() }
     @JavascriptInterface fun paste(): String = app.clipboard()
     @JavascriptInterface fun orientation(value: String) = ui { orientation(value) }

@@ -45,7 +45,7 @@ android {
     testOptions { unitTests.isIncludeAndroidResources = true; unitTests.isReturnDefaultValues = true }
     packaging { resources.excludes += setOf("META-INF/*.version", "META-INF/**/LICENSE.txt", "kotlin/**", "DebugProbesKt.bin") }
     dependenciesInfo { includeInApk = false; includeInBundle = false }
-    lint { checkReleaseBuilds = false }
+    lint { checkReleaseBuilds = false; checkTestSources = false; textReport = true }
 }
 
 /* The page: ../app (the TV app, without what only Tizen needs) with android/web laid over it. One source of truth. */

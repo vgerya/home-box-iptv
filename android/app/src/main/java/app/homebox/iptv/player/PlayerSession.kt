@@ -40,7 +40,16 @@ interface Engine {
         fun subtitle(text: String)
         /** The system paused playback: headphones were unplugged, another app took the sound. */
         fun pausedBySystem()
+        /** Something the viewer should know while the picture goes on. */
+        fun notice(code: String)
     }
+}
+
+/** The right to make sound. Held from the first channel on, over zaps and reconnects, until playback really stops. */
+interface Sound {
+    /** false: refused, for example during a phone call. */
+    fun take(): Boolean
+    fun give()
 }
 
 interface Scheduler {
@@ -57,6 +66,7 @@ interface Scheduler {
 class PlayerSession(
     private val engine: Engine,
     private val clock: Scheduler,
+    private val sound: Sound = object : Sound { override fun take() = true; override fun give() {} },
     private val emit: (PlayerEvent) -> Unit,
 ) {
     var channel: Channel? = null; private set
@@ -69,6 +79,8 @@ class PlayerSession(
     private var opened = false
     private var suspended = false
     private var retrying = false
+    private var ready = false
+    private var waitsForSound = false
     private var lastPlay = Long.MIN_VALUE / 2
     private var lastTick = 0L
     private var pausedAt = 0L
@@ -82,6 +94,7 @@ class PlayerSession(
         channel = ch
         tries = 0
         paused = false
+        waitsForSound = false
         set("loading", quiet = true)               // the page has shown it already
         if (suspended) return
         val wait = if (clock.now() - lastPlay < ZAP_GAP) ZAP_GAP else 0
@@ -94,16 +107,35 @@ class PlayerSession(
         close()
         channel = null
         paused = false
+        waitsForSound = false
+        sound.give()
         set("idle", quiet = true)
     }
 
+    /** By the viewer, the headphones or another app. Also while a channel is being opened. */
     fun pause() {
+        if (channel == null || paused || state == "idle" || state == "error") return
+        halt()
+        sound.give()
+    }
+
+    /** Another app has taken the sound; [forNow]: it will give it back (a call), then playback goes on by itself. */
+    fun soundLost(forNow: Boolean) {
+        if (channel == null || paused || state == "idle" || state == "error") return
+        halt()
+        waitsForSound = forNow
+    }
+
+    fun soundBack() { if (waitsForSound) resume() }
+
+    private fun halt() {
         val ch = channel ?: return
-        if (paused || (state != "playing" && state != "buffering")) return
         paused = true
+        waitsForSound = false
         pausedAt = clock.now()
         cancelWatch()
-        engine.pause()
+        stableTimer?.invoke(); stableTimer = null
+        if (opened) engine.pause() else { openTimer?.invoke(); openTimer = null; retrying = false }
         emit(PlayerEvent(ch.gen, "pause", paused = true))
         changed()
     }
@@ -111,11 +143,20 @@ class PlayerSession(
     fun resume() {
         val ch = channel ?: return
         if (!paused) return
+        if (!suspended && !sound.take()) {                             // still in a call: the page has to show "paused" again
+            emit(PlayerEvent(ch.gen, "pause", paused = true))
+            waitsForSound = true
+            return
+        }
         paused = false
+        waitsForSound = false
         emit(PlayerEvent(ch.gen, "pause", paused = false))
         if (suspended) { changed(); return }
         if (!opened || clock.now() - pausedAt > LONG_PAUSE) reopen()   // the server has dropped it, or it is far behind
-        else { engine.resume(); watch(STALL, "STALL") }
+        else {
+            engine.resume()
+            if (ready) onPlaying() else { if (state == "playing") set("buffering"); watch(STALL, "STALL") }
+        }
         changed()
     }
 
@@ -127,6 +168,12 @@ class PlayerSession(
         suspended = true
         clear()
         close()
+        if (waitsForSound) {                       // the call has covered the app: go on when the viewer is back
+            paused = false
+            waitsForSound = false
+            channel?.let { emit(PlayerEvent(it.gen, "pause", paused = false)) }
+        }
+        sound.give()
     }
 
     fun wake() {
@@ -151,13 +198,16 @@ class PlayerSession(
         clear()
         close()
         val ch = channel ?: return
+        if (!sound.take()) { halt(); waitsForSound = true; return }
         val me = serial
         opened = true
+        ready = false
         watch(OPEN_TIMEOUT, "TIMEOUT")
         engine.open(ch, object : Engine.Sink {
             private inline fun live(block: () -> Unit) { if (me == serial) block() }
-            override fun playing() = live { onPlaying() }
+            override fun playing() = live { ready = true; onPlaying() }
             override fun buffering() = live {
+                ready = false
                 if (paused) return@live
                 stableTimer?.invoke(); stableTimer = null
                 set("buffering")
@@ -168,11 +218,12 @@ class PlayerSession(
                 lastTick = clock.now()
                 if (state == "playing") watch(STALL, "STALL")
             }
-            override fun ended() = live { clear(); close(); emit(PlayerEvent(ch.gen, "ended")); state = "idle"; changed() }
+            override fun ended() = live { clear(); close(); sound.give(); emit(PlayerEvent(ch.gen, "ended")); state = "idle"; changed() }
             override fun fail(code: String) = live { lost(code) }
             override fun size(w: Int, h: Int) = live { emit(PlayerEvent(ch.gen, "size", w = w, h = h)) }
             override fun subtitle(text: String) = live { emit(PlayerEvent(ch.gen, "subtitle", text = text)) }
             override fun pausedBySystem() = live { pause() }
+            override fun notice(code: String) = live { emit(PlayerEvent(ch.gen, "notice", code = code)) }
         })
     }
 
@@ -196,8 +247,10 @@ class PlayerSession(
         close()
         lastCode = code
         val ch = channel ?: return
+        if (paused) return                         // opened again by Play
         if (code in FATAL || tries >= DELAYS.size) {
             state = "error"
+            sound.give()
             emit(PlayerEvent(ch.gen, "error", code = code, attempt = tries))
             changed()
             return

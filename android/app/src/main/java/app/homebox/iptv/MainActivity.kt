@@ -2,7 +2,6 @@ package app.homebox.iptv
 
 import android.app.Activity
 import android.app.PictureInPictureParams
-import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Context
@@ -26,36 +25,48 @@ import android.provider.OpenableColumns
 import android.util.Rational
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.homebox.iptv.bridge.LinkApi
 import app.homebox.iptv.host.Bridge
+import app.homebox.iptv.host.CappedStream
+import app.homebox.iptv.host.Mode
 import app.homebox.iptv.host.RemoteKeys
+import app.homebox.iptv.host.Trouble
 import app.homebox.iptv.host.WebHost
 import app.homebox.iptv.link.createLink
+import app.homebox.iptv.net.installTlsRoots
 import app.homebox.iptv.player.Channel
 import app.homebox.iptv.player.ExoEngine
 import app.homebox.iptv.player.PageRect
 import app.homebox.iptv.player.PlayerEvent
 import app.homebox.iptv.player.PlayerSession
 import app.homebox.iptv.player.Scheduler
+import app.homebox.iptv.player.SoundFocus
 import app.homebox.iptv.player.SystemMedia
 import app.homebox.iptv.player.VideoBox
 import org.json.JSONObject
+import java.io.IOException
 import java.net.CookieHandler
 import java.net.CookieManager
+import java.util.concurrent.Executors
 
 /** One activity: the video at the bottom, the page over it. Rotation and resizing do not recreate it, so the stream goes on. */
 class MainActivity : Activity(), Bridge.App {
     private val main = Handler(Looper.getMainLooper())
     private var tv = false
+    private lateinit var mode: Mode
+    private var trouble: Trouble? = null
+    /** Other apps' files may be slow to answer: never on the main thread. */
+    private val files = Executors.newSingleThreadExecutor()
     private var pip = false
     private var askedScreenOn = false
     private var barsHidden = false
@@ -67,11 +78,20 @@ class MainActivity : Activity(), Bridge.App {
     private lateinit var web: WebHost
     private lateinit var link: LinkApi
     private var network: ConnectivityManager.NetworkCallback? = null
+    private val accessibility by lazy { getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager }
+    /** TalkBack: the page then keeps its controls on the screen. */
+    @Volatile private var reader = false
+    private val readerChanged = AccessibilityManager.TouchExplorationStateChangeListener { on ->
+        reader = on
+        web.emit("reader", JSONObject().put("reader", on))
+    }
     @Volatile private var safe = JSONObject()
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
-        tv = isTv()
+        installTlsRoots()                        // Android 6 and 7 do not know the newer certificate authorities
+        mode = Mode(this)
+        tv = mode.isTv()
         if (CookieHandler.getDefault() == null) CookieHandler.setDefault(CookieManager())   // some portals tie a stream to a cookie
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= 28) {
@@ -91,7 +111,7 @@ class MainActivity : Activity(), Bridge.App {
                 main.postDelayed(r, ms)
                 return { main.removeCallbacks(r) }
             }
-        }, ::playerEvent)
+        }, SoundFocus(this, { session }, engine::quiet), ::playerEvent)
         media = SystemMedia(this, session) { step ->
             val name = if (step > 0) "chup" else "chdown"
             web.key(name, down = true, repeat = false)
@@ -102,10 +122,7 @@ class MainActivity : Activity(), Bridge.App {
         web = WebHost(this, root, tv, Bridge(this) { link }, { link.open(it) }, onPageStart = {
             session.stop()
             link.resetPage()
-        }, onGiveUp = {
-            Toast.makeText(this, R.string.page_failed, Toast.LENGTH_LONG).show()
-            finish()
-        })
+        }, onTrouble = ::showTrouble)
         link = createLink(applicationContext, web, tv)
 
         root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
@@ -115,18 +132,12 @@ class MainActivity : Activity(), Bridge.App {
             onInsets(insets)
             WindowInsetsCompat.CONSUMED         // the page makes room itself; newer WebViews would do it a second time
         }
+        reader = accessibility.isTouchExplorationEnabled
+        accessibility.addTouchExplorationStateChangeListener(readerChanged)
         web.start()
         if (tv) hideBars(true)
         watchNetwork()
         if (saved == null) incoming(intent)
-    }
-
-    private fun isTv(): Boolean {
-        val pm = packageManager
-        val mode = (getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType
-        return mode == Configuration.UI_MODE_TYPE_TELEVISION || pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
-            pm.hasSystemFeature("amazon.hardware.fire_tv") ||
-            !(pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) || pm.hasSystemFeature(PackageManager.FEATURE_FAKETOUCH))
     }
 
     /* ---------- life ---------- */
@@ -149,11 +160,13 @@ class MainActivity : Activity(), Bridge.App {
 
     override fun onDestroy() {
         network?.let { n -> runCatching { connectivity().unregisterNetworkCallback(n) } }
+        accessibility.removeTouchExplorationStateChangeListener(readerChanged)
         session.changed = {}
         session.stop()
         engine.release()
         media.release()
         web.destroy()
+        files.shutdown()
         link.close()
         main.removeCallbacksAndMessages(null)
         super.onDestroy()
@@ -198,6 +211,8 @@ class MainActivity : Activity(), Bridge.App {
     /* ---------- keys ---------- */
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (trouble != null) return super.dispatchKeyEvent(e)         // plain buttons
+        if (!tv && mode.key(e)) { recreate(); return true }
         val name = if (tv) RemoteKeys.name(e.keyCode) else null
         if (name == null) return super.dispatchKeyEvent(e)
         val down = e.action == KeyEvent.ACTION_DOWN
@@ -209,10 +224,27 @@ class MainActivity : Activity(), Bridge.App {
         return true
     }
 
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (mode.touch(e)) { recreate(); return true }
+        return super.dispatchTouchEvent(e)
+    }
+
+    override fun setMode(value: String) { if (mode.set(value)) recreate() }
+
+    private fun showTrouble(on: Boolean) {
+        trouble?.let { root.removeView(it) }
+        trouble = null
+        if (!on) { web.view?.requestFocus(); return }
+        session.stop()
+        trouble = Trouble(this) { showTrouble(false); web.destroy(); web.start() }.also {
+            root.addView(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+    }
+
     @Deprecated("The page decides; predictive back is off for this app")
     override fun onBackPressed() = goBack()
 
-    private fun goBack() { if (web.isReady) web.emit("back", JSONObject()) else finish() }
+    private fun goBack() { if (web.isReady && trouble == null) web.emit("back", JSONObject()) else finish() }
 
     /* ---------- player ---------- */
 
@@ -328,11 +360,18 @@ class MainActivity : Activity(), Bridge.App {
     /** Only content:// : a file:// address could point another app at our own private files. */
     private fun offer(event: String, u: Uri) {
         if (u.scheme != "content") return web.emit(event, JSONObject().put("cancelled", true))
-        val name = runCatching {
-            contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-        }.getOrNull() ?: u.lastPathSegment ?: ""
-        val token = link.adopt { contentResolver.openInputStream(u) ?: throw java.io.IOException("no stream") }
-        web.emit(event, JSONObject().put("token", token).put("name", name.take(200)))
+        val resolver = applicationContext.contentResolver
+        files.execute {
+            var name: String? = null
+            var size = 0L
+            runCatching {
+                resolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+                    if (it.moveToFirst()) { name = it.getString(0); size = it.getLong(1) }
+                }
+            }
+            val token = link.adopt { CappedStream(resolver.openInputStream(u) ?: throw IOException("no stream"), MAX_FILE + 1) }
+            web.emit(event, JSONObject().put("token", token).put("name", (name ?: u.lastPathSegment ?: "").take(200)).put("size", size))
+        }
     }
 
     override fun pickFile() {
@@ -353,7 +392,8 @@ class MainActivity : Activity(), Bridge.App {
 
     /* ---------- system ---------- */
 
-    override fun infoJson(): String = JSONObject().put("mode", if (tv) "tv" else "touch").put("sdk", Build.VERSION.SDK_INT)
+    override fun infoJson(): String = JSONObject().put("mode", if (tv) "tv" else "touch")
+        .put("reader", reader).put("setting", mode.setting).put("touchscreen", mode.touchscreen).put("sdk", Build.VERSION.SDK_INT)
         .put("version", BuildConfig.VERSION_NAME).put("lang", resources.configuration.let {
             if (Build.VERSION.SDK_INT >= 24) it.locales[0] else @Suppress("DEPRECATION") it.locale }.toLanguageTag())
         .put("pip", canPip).put("fontScale", fontScale()).put("safe", safe).toString()
@@ -394,5 +434,8 @@ class MainActivity : Activity(), Bridge.App {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)) }
     }
 
-    private companion object { const val PICK = 7 }
+    private companion object {
+        const val PICK = 7
+        const val MAX_FILE = 60L * 1024 * 1024      // the same limit as for a file from the phone page
+    }
 }
