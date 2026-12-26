@@ -25,6 +25,8 @@
     clock: ['s', 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3.2 2'],
     grid: ['s', 'M4 6h16M4 12h16M4 18h16'],
     gear: ['s', 'M4 7h9M17.5 7H20M4 17h2.5M11 17h9M15.2 4.7a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6zM8.8 14.7a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z'],
+    back: ['s', 'M9 5.5 4.500 10 9 14.500M4.500 10H15a4.500 4.500 0 0 1 0 9h-3'],
+    right: ['s', 'M4 12h16M14 6l6 6-6 6'],
     plus: ['s', 'M12 5v14M5 12h14'],
     check: ['s', 'M5 12.5l4.6 4.6L19.5 7'],
     erase: ['s', 'M8.5 6H20v12H8.5L3.5 12zM11.5 9.5l5 5M16.5 9.5l-5 5'],
@@ -65,6 +67,9 @@
     var w = String(name || '').replace(/[^0-9A-Za-zА-Яа-яЁёЇїІіЄєҐґЎўӘәҒғҚқҢңӨөҰұҮүҺһ ]+/g, ' ').trim().split(/\s+/);
     if (!w[0]) return '?';
     if (/^\d+$/.test(w[0])) return w[0].slice(0, 3);
+    /* "Канал 12" and "Канал 19" must differ; picture quality is not a channel number */
+    var n = /\d+/.exec(w.join(' ').replace(/(^| )(4k|8k|1080[pi]?|720p?|\d+ ?fps)(?= |$)/gi, ' '));
+    if (n) return w[0].charAt(0).toUpperCase() + n[0].slice(-3);
     return (w[0].charAt(0) + (w[1] ? w[1].charAt(0) : w[0].charAt(1))).toUpperCase();
   }
   function tone(name) { var h = 0, i; name = String(name); for (i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0; return Math.abs(h) % 6; }

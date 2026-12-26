@@ -42,6 +42,17 @@
     E_403: 'Сервер отказал в доступе. Возможно, подписка закончилась.', E_404: 'По этому адресу ничего нет. Проверьте ссылку.',
     E_HTTP: 'Сервер ответил ошибкой {c}. Попробуйте позже.', E_TIMEOUT: 'Сервер слишком долго не отвечает. Попробуйте позже.',
     E_EMPTY: 'В этом плейлисте нет каналов.', E_NOT_M3U: 'По этому адресу не плейлист, а другая страница. Нужна ссылка на файл M3U.',
+    E_FILE: 'В этом файле нет списка каналов. Нужен файл M3U или M3U8.', E_CANCELLED: 'Загрузка отменена',
+    E_NO_SOURCE: 'Этот плейлист загружен из файла, поэтому сам он не обновляется. Отправьте новый файл с телефона.',
+    E_NO_CACHE: 'Сохранённые каналы этого плейлиста потерялись. Добавьте его ещё раз.', E_NOT_FOUND: 'Ничего не найдено. Возможно, адрес изменился.',
+    E_TLS: 'У сервера проблема с сертификатом. Попробуйте адрес, который начинается с http://.', E_REDIRECTS: 'Сервер пересылает по кругу. Попросите у провайдера другую ссылку.',
+    E_TOO_BIG: 'Плейлист слишком большой для телевизора. Попросите у провайдера версию меньше.', E_BAD_URL: 'Адрес записан с ошибкой. Проверьте его целиком.',
+    E_BAD_GZIP: 'Сервер прислал повреждённый архив. Попробуйте позже.', E_BUSY: 'Телевизор сейчас занят. Попробуйте через минуту.',
+    E_STALL: 'Канал перестал передавать изображение.', E_DROP: 'Канал прервал передачу.', E_FORMAT: 'Телевизор не умеет показывать этот формат.',
+    E_OPEN: 'Канал не удалось открыть.', E_PLAYER: 'Телевизор не смог показать этот канал.', E_OTHER: 'Что-то пошло не так. Попробуйте ещё раз.',
+    busyCancel: 'Назад: отменить', nowPlaying: 'Сейчас играет: {name}', toResults: 'К результатам', reorderFav: 'Переставить избранное',
+    urlShort: 'Введите адрес целиком, например http://example.com/list.m3u',
+    phoneLoading: 'Загружаем плейлист с телефона', openLater: 'Предложим открыть, когда закончите смотреть', openNewQ: 'Открыть «{name}»?', openNewText: 'Плейлист с телефона загружен: {n}.', notNow: 'Не сейчас',
     offline: 'Нет интернета', page: 'Листать', columns: 'Колонки', back: 'Назад', demoNote: 'Это демо: каналы и программа выдуманы.'
   };
   var EN = {
@@ -74,7 +85,7 @@
     urlBad: 'The address must start with http:// or https://', simulate: 'Send a playlist as if from a phone',
     addPlaylist: 'Add a playlist', addFromPhone: 'From the phone by QR code, or by hand', refresh: 'Refresh', rename: 'Rename', remove: 'Delete', open: 'Open',
     removeQ: 'Delete “{name}”?', removeText: 'Its channels will disappear from the TV. The file stays with your provider.',
-    removed: 'Playlist deleted', refreshed: 'Playlist refreshed: {n}', updatedAt: 'updated {t}', active: 'Open', today: 'today at {t}',
+    removed: 'Playlist deleted', refreshed: 'Playlist refreshed: {n}', updatedAt: 'updated {t}', active: 'In use', today: 'today at {t}',
     language: 'Language', clock: 'Clock', h24: '24-hour', h12: '12-hour', order: 'Channel order', about: 'About',
     aboutText: 'Home Box IPTV plays channels from playlists you add yourself. The app contains no channels and no links to them.',
     exitQ: 'Exit Home Box IPTV?', exit: 'Exit', stay: 'Stay',
@@ -83,6 +94,17 @@
     E_403: 'The server refused access. The subscription may have ended.', E_404: 'There is nothing at this address. Check the link.',
     E_HTTP: 'The server answered with error {c}. Try again later.', E_TIMEOUT: 'The server is taking too long to answer. Try again later.',
     E_EMPTY: 'This playlist has no channels.', E_NOT_M3U: 'This address is a web page, not a playlist. A link to an M3U file is needed.',
+    E_FILE: 'There is no channel list in this file. An M3U or M3U8 file is needed.', E_CANCELLED: 'Loading cancelled',
+    E_NO_SOURCE: 'This playlist came from a file, so it cannot refresh itself. Send the new file from your phone.',
+    E_NO_CACHE: 'The saved channels of this playlist are gone. Add it again.', E_NOT_FOUND: 'Nothing was found. The address may have changed.',
+    E_TLS: 'The server has a certificate problem. Try an address that starts with http://.', E_REDIRECTS: 'The server keeps redirecting. Ask your provider for another link.',
+    E_TOO_BIG: 'The playlist is too large for the TV. Ask your provider for a smaller one.', E_BAD_URL: 'The address has a mistake in it. Check all of it.',
+    E_BAD_GZIP: 'The server sent a damaged archive. Try again later.', E_BUSY: 'The TV is busy right now. Try again in a minute.',
+    E_STALL: 'The channel has stopped sending a picture.', E_DROP: 'The channel broke off.', E_FORMAT: 'The TV cannot play this format.',
+    E_OPEN: 'The channel could not be opened.', E_PLAYER: 'The TV could not show this channel.', E_OTHER: 'Something went wrong. Try again.',
+    busyCancel: 'Back: cancel', nowPlaying: 'Now playing: {name}', toResults: 'To results', reorderFav: 'Rearrange favourites',
+    urlShort: 'Enter the full address, for example http://example.com/list.m3u',
+    phoneLoading: 'Loading a playlist from the phone', openLater: 'You can open it when you finish watching', openNewQ: 'Open “{name}”?', openNewText: 'The playlist from the phone is ready: {n}.', notNow: 'Not now',
     offline: 'No internet', page: 'Page', columns: 'Columns', back: 'Back', demoNote: 'This is a demo: channels and programmes are invented.'
   };
 
@@ -128,11 +150,15 @@
       if (d.toDateString() === n.toDateString()) return i18n.t('today', { t: i18n.time(ms) });
       return two(d.getDate()) + '.' + two(d.getMonth() + 1) + ' ' + i18n.time(ms);
     },
-    error: function (code) {
-      code = String(code || 'NET');
+    /* file: the playlist came as a file, so advice about an address makes no sense */
+    error: function (code, file) {
+      code = String(code || 'OTHER');
       var m = /^HTTP_(\d+)/.exec(code);
       if (m) return /^(401|403|404)$/.test(m[1]) ? i18n.t('E_' + m[1]) : i18n.t('E_HTTP', { c: m[1] });
-      return RU['E_' + code] ? i18n.t('E_' + code) : i18n.t('E_NET');
-    }
+      if (file && /^(EMPTY|NOT_M3U)$/.test(code)) return i18n.t('E_FILE');
+      return i18n.t(RU['E_' + code] ? 'E_' + code : 'E_OTHER');
+    },
+    /* a channel that does not play: only the reasons that say more than "it may be off" */
+    streamError: function (code) { return /^(FORMAT|BAD_URL|BUSY|STALL|DROP|OPEN|PLAYER)$/.test(code || '') ? i18n.t('E_' + code) : i18n.t('errText'); }
   };
 })();

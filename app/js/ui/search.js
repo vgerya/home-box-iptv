@@ -81,8 +81,9 @@
   S.run = function () {
     var q = S.q.trim(), rec = !q, l = rec ? D.list('*recent') : HB.search.query(q, 300);
     ui.text(S.text, S.q.replace(/ /g, '\u00a0')); ui.cls(S.ph, 'hide', !!S.q);
-    S.items = l; S.results.setItems(l, 0); if (!l.length && S.col === 'res') { S.col = 'kb'; S.kb.setActive(true); S.results.setActive(false); ui.hints(S.hints()); }
+    var had = !!(S.items && S.items.length); S.items = l; S.results.setItems(l, 0); if (!l.length && S.col === 'res') { S.col = 'kb'; S.kb.setActive(true); S.results.setActive(false); ui.hints(S.hints()); }
     ui.text(S.head, !l.length ? '' : rec ? t('recentHere') : t('found', { n: l.length >= 300 ? '300+' : l.length }));
+    if (had !== !!l.length && S.col === 'kb' && ui.current() === S) ui.hints(S.hints());
     ui.cls(S.emptyEl, 'show', !l.length); ui.cls(S.results.host, 'hide', !l.length);
     ui.text(S.eTitle, t(rec ? 'startSearch' : 'nothing')); ui.text(S.eText, t(rec ? 'startSearchText' : 'nothingText'));
     /* While typing, the best match is shown and starts only after a real pause. */
@@ -98,7 +99,8 @@
   S.hints = function () {
     var c = S.results && S.results.item();
     return S.col === 'res' ? [c ? { k: 'yellow', t: t(HB.store.isFavorite(c.id) ? 'favDel' : 'favAdd'), a: 'yellow' } : null, { k: 'OK', t: t('fullscreen'), a: 'ok', side: true }]
-      : [{ k: 'red', t: t('clear'), a: 'red' }, { k: 'blue', t: t('layout') + ' ' + (S.lay === 'ru' ? 'ABC' : 'АБВ'), a: 'blue' }];
+      : [{ k: 'red', t: t('clear'), a: 'red' }, { k: 'blue', t: t('layout') + ' ' + (S.lay === 'ru' ? 'ABC' : 'АБВ'), a: 'blue' },
+        S.items && S.items.length ? { k: '→', t: t('toResults'), f: function () { S.focus('res'); }, side: true } : null];
   };
   S.canLong = function () { return S.col === 'res'; };
   S.long = function () { S.fav(); };
@@ -154,6 +156,7 @@
     ui.win.stop(); ui.win.open(false);
     ui.text(I.title, I.o.title); ui.text(I.hint, I.o.hint || ''); I.kb.set(inputRows()); if (I.o.mode === 'url' && !I.v) { I.v = 'http://'; } I.kb.r = 1; I.kb.setActive(true); I.draw(); ui.text(I.err, '');
   };
+  I.leave = function () { if (I.o.keep) I.o.keep(I.v); };
   I.draw = function () { ui.text(I.text, I.v.replace(/ /g, '\u00a0')); ui.cls(I.text.parentNode.parentNode, 'long', I.text.offsetWidth > 1400); };
   I.press = function (o) {
     ui.text(I.err, '');

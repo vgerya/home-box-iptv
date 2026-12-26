@@ -49,7 +49,7 @@
     A.focus();
   };
   A.focus = function () { A.els.forEach(function (e, k) { ui.cls(e, 'on', k === A.i); }); };
-  A.hints = function () { return [{ k: '↩', t: t('back'), a: 'back', side: true }]; };
+  A.hints = function () { return [{ k: '↩', t: t(ui.isRoot() ? 'exit' : 'back'), a: 'back', side: true }]; };
   A.key = function (a) {
     if (a === 'up') A.i = Math.max(0, A.i - 1); else if (a === 'down') A.i = Math.min(A.items.length - 1, A.i + 1);
     else if (a === 'ok') return A.items[A.i].f(); else if (a === 'back') return ui.back();
@@ -61,12 +61,14 @@
     var n = q.getModuleCount(), px = Math.floor(560 / n), c, r, g; canvas.width = canvas.height = n * px; g = canvas.getContext('2d');
     g.fillStyle = '#1d1426'; for (r = 0; r < n; r++) for (c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(c * px, r * px, px, px);
   }
+  var draft = '';
   ui.askUrl = function (value) {
-    ui.go('input', { mode: 'url', title: t('urlTitle'), hint: t('urlHint'), value: value,
-      check: function (v) { return /^https?:\/\/[^\s\/]+\.?[^\s]*$/i.test(v) && v.length > 10 ? '' : t('urlBad'); },
+    ui.go('input', { mode: 'url', title: t('urlTitle'), hint: t('urlHint'), value: value || draft,
+      keep: function (v) { draft = /^(https?:\/*)?$/i.test(v) ? '' : v; },
+      check: function (v) { if (/^(https?:\/*)?$/i.test(v)) return t('urlShort'); return /^https?:\/\/[^\s\/]+\.?[^\s]*$/i.test(v) && v.length > 10 ? '' : t('urlBad'); },
       done: function (v) {
         var name = ''; try { name = new URL(v).hostname.replace(/^www\./, ''); } catch (e) {}
-        var go = function () { ui.addPlaylist({ name: name || t('myPlaylist'), source: { type: 'url', url: v } }, go, { t: t('fixUrl') }).catch(function () {}); };
+        var go = function () { ui.addPlaylist({ name: name || t('myPlaylist'), source: { type: 'url', url: v } }, go, { t: t('fixUrl') }).then(function () { draft = ''; }).catch(function () {}); };
         go();
       } });
   };
@@ -79,7 +81,7 @@
     else if (c.type === 'phone') { A.phone = true; if (ui.current() === A) A.draw(); else ui.toast(t('phoneHere'), 'phone'); }
     else if (c.type === 'add') {
       rep({ status: 'loading', addId: c.id }); A.phone = true;
-      return ui.addPlaylist(c).then(function (p) { rep({ status: 'ok', count: p.count, addId: c.id, playlists: HB.store.playlists() }); }, fail);
+      return (D.playlist && ui.current() !== A ? ui.addInBackground(c) : ui.addPlaylist(c)).then(function (p) { rep({ status: 'ok', count: p.count, addId: c.id, playlists: HB.store.playlists() }); }, fail);
     } else if (c.type === 'remove') return ui.removePlaylist(c.playlistId);
     else if (c.type === 'rename') return HB.store.rename(c.playlistId, c.name);
   };
@@ -131,17 +133,17 @@
   S.menu = function (p) {
     ui.dialog({ title: p.name, items: [
       { t: t('open'), f: function () { if (p.id === HB.store.activeId && D.playlist) ui.go('home', {}, 'all'); else ui.openPlaylist(p.id).catch(function () {}); } },
-      { t: t('refresh'), f: function () { S.refresh(p); } },
+      /* a file cannot be downloaded again: a new one has to be sent */
+      p.source.type === 'url' ? { t: t('refresh'), f: function () { S.refresh(p); } } : null,
       { t: t('rename'), f: function () { ui.go('input', { mode: 'text', title: t('nameTitle'), value: p.name, done: function (v) { Promise.resolve(HB.store.rename(p.id, v)).then(function () { ui.back(); }); } }); } },
       { t: t('remove'), danger: true, f: function () { ui.dialog({ title: t('removeQ', { name: p.name }), text: t('removeText'), items: [{ t: t('cancel') }, { t: t('remove'), danger: true, f: function () { ui.removePlaylist(p.id); } }] }); } }
-    ] });
+    ].filter(Boolean) });
   };
   S.refresh = function (p) {
-    ui.setBusy(t('loadingPl'));
-    HB.store.refresh(p.id).then(function (n) {
-      ui.setBusy(null); var msg = t('refreshed', { n: HB.i18n.channels((n && n.count) || p.count) });
-      if (p.id === HB.store.activeId) ui.openPlaylist(p.id, msg).catch(function () {}); else { S.fill(); ui.toast(msg, 'check'); }
-    }, function (e) { ui.setBusy(null); ui.loadError(e, function () { S.refresh(p); }); });
+    ui.job(t('loadingPl'), function (sig) { return HB.store.refresh(p.id, null, { signal: sig }); }).then(function (n) {
+      var msg = t('refreshed', { n: HB.i18n.channels((n && n.count) || p.count) });
+      if (p.id === HB.store.activeId) ui.openPlaylist(p.id, msg, true).catch(function () {}); else { S.fill(); ui.toast(msg, 'check'); }
+    }, function (e) { ui.loadError(e, function () { S.refresh(p); }); });
   };
   S.key = function (a, rep) {
     var L = S.col === 'pl' ? S.pl : S.op, x = L.item();

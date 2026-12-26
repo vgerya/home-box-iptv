@@ -36,11 +36,13 @@
     ui.cls(S.pause, 'show', S.paused = false);
     ui.win.open(true); ui.win.onState = S.state; ui.win.setFull(true); ui.win.tune(ch);
     if (!back) HB.store.pushRecent(ch.id);
+    ui.saveSoon();
     S.show('info', 4500);
     clearInterval(S.tick); S.tick = setInterval(function () { if (S.mode !== 'off') S.paint(); }, 15000);
   };
   S.leave = function () { S.hide(); clearInterval(S.tick); clearTimeout(S.rt); ui.win.onState = null; ui.digitCancel(); if (S.paused) S.togglePause(false); };
-  S.state = function (s) { if (s === 'error') S.hide(); };
+  /* The error screen explains itself; the strip stays, as the way to another channel. */
+  S.state = function (s) { if (s === 'error' && S.mode === 'info') S.hide(); else if (S.mode !== 'off') S.footer(); };
 
   S.current = function () { return ui.ctx.list[S.mode === 'strip' ? S.at : ui.ctx.index]; };
   S.show = function (mode, ms) {
@@ -55,13 +57,13 @@
     var ch = S.current(); if (!ch) return;
     S.tile.set(ch, 60); ui.text(S.num, ch.num); S.details.set(ch);
     ui.cls(S.fav, 'show', HB.store.isFavorite(ch.id));
-    var nx = ui.nextOf(ch, 4); ui.text(S.nextHead, nx.length ? t('next') : '');
+    var nx = ui.nextOf(ch, 4); ui.cls(S.sheet, 'alone', !nx.length); S.details.fit(true); ui.text(S.nextHead, nx.length ? t('next') : '');
     S.next.forEach(function (r, i) { var p = nx[i]; ui.text(r.time, p ? HB.i18n.time(p.start) : ''); ui.text(r.title, p ? p.title : ''); });
   };
   S.footer = function () {
     var f = S.foot, ch = S.current(), strip = S.mode === 'strip'; ui.empty(f);
-    [strip ? ['OK', t(S.at === ui.ctx.index ? 'close' : 'watch'), 'ok'] : ['OK', t('neighbours'), 'ok'], [strip ? '↓' : 'red', t('menu'), 'menu'], ['yellow', t(ch && HB.store.isFavorite(ch.id) ? 'favDel' : 'favAdd'), 'yellow'], ['blue', t('search'), 'blue']].forEach(function (h) {
-      var b = el('div', 'hint', f); if (h[0].length > 2) el('i', 'key key-' + h[0], b); else el('span', 'cap', b, h[0]); el('span', '', b, h[1]);
+    [!strip && ui.win.state === 'error' ? ['OK', t('tryAgain'), 'ok'] : strip ? ['OK', t(S.at === ui.ctx.index ? 'close' : 'watch'), 'ok'] : ['OK', t('neighbours'), 'ok'], [strip ? '↓' : 'red', t('menu'), 'menu'], ['yellow', t(ch && HB.store.isFavorite(ch.id) ? 'favDel' : 'favAdd'), 'yellow'], ['blue', t('search'), 'blue']].forEach(function (h) {
+      var b = el('div', 'hint', f); if (h[0].length > 2) el('i', 'key key-' + h[0], b); else ui.cap(b, h[0]); el('span', '', b, h[1]);
       b.addEventListener('click', function (e) { e.stopPropagation(); if (h[2] === 'menu') S.menu(); else ui.press(h[2]); });
     });
   };
@@ -94,6 +96,7 @@
     ui.ctx.index = wrap(i); var ch = ui.ctx.list[ui.ctx.index];
     if (S.paused) S.togglePause(false);
     clearTimeout(S.rt); S.rt = setTimeout(function () { HB.store.pushRecent(ch.id); }, 3000);
+    ui.saveSoon();
     if (rep) ui.win.focus(ch); else ui.win.tune(ch);
     S.show('info', 4500);
   };
@@ -150,8 +153,9 @@
       case 'info': case 'guide': if (m === 'info') ui.programmeDialog(S.current()); else S.show('info', 8000); return;
       case 'left': S.flip(-1, rep); return;
       case 'right': S.flip(1, rep); return;
-      case 'down': if (m === 'strip') { if (!rep) S.menu(); return; } S.zap(ui.ctx.index - 1, rep); return;
-      case 'up': if (m === 'strip') { S.show('info'); return; } S.zap(ui.ctx.index + 1, rep); return;
+      /* the same directions as in the list; CH+ is the next number */
+      case 'down': if (m === 'strip') { if (!rep) S.menu(); return; } S.zap(ui.ctx.index + 1, rep); return;
+      case 'up': if (m === 'strip') { S.show('info'); return; } S.zap(ui.ctx.index - 1, rep); return;
       case 'chup': S.zap(ui.ctx.index + 1, rep); return;
       case 'chdown': S.zap(ui.ctx.index - 1, rep); return;
       case 'back': if (m !== 'off') S.hide(); else ui.back(); return;
