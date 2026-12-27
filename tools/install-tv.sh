@@ -3,7 +3,7 @@
 #   bash install-tv.sh <TV address>            e.g. 192.168.1.20
 # Optional: PROFILE=<certificate profile>  WGT=<path to HomeBoxIPTV.wgt>  TIZEN_STUDIO=<folder>
 set -u
-REF=b320a947cc421510e24bce5639d4072bf82c1044  # the version that passed acceptance
+REF=c6cb4f467c77c970fdbcb8b53f708acf5f519ca0  # the version that passed acceptance
 REPO=vgerya/home-box-iptv
 APP=HmBoxIPTV1.HomeBoxIPTV
 
@@ -42,6 +42,8 @@ say "3/4 Подписываю"
 PROFILES="$HOME/tizen-studio-data/profile/profiles.xml"
 if [ -z "${PROFILE:-}" ] && [ -f "$PROFILES" ]; then
   PROFILE="$(sed -n 's/.*<profiles[^>]*active="\([^"]*\)".*/\1/p' "$PROFILES" | head -1)"
+  # an update must have the same author as the installed app
+  grep -q '<profile name="HomeBoxIPTV"' "$PROFILES" && PROFILE=HomeBoxIPTV
 fi
 if [ -z "${PROFILE:-}" ]; then
   PROFILE=HomeBoxIPTV
