@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://homebox.iptv/HomeBoxIPTV" version="1.0.1" viewmodes="maximized">
+        id="http://homebox.iptv/HomeBoxIPTV" version="1.0.2" viewmodes="maximized">
     <!-- The first 10 characters of the ids are the package id. The app and the service must share it. -->
     <tizen:application id="HmBoxIPTV1.HomeBoxIPTV" package="HmBoxIPTV1" required_version="4.0"/>
     <name>Home Box IPTV</name>

@@ -117,6 +117,8 @@ function fakeDocument() {
 
 /* Strict like the TV: a call in a wrong state throws. */
 function fakeAvplay() {
+  /* like real sets: letterbox in a small rect gives sound without a picture */
+  const look = () => { av.dark = !!av.small && av.method !== 'PLAYER_DISPLAY_MODE_FULL_SCREEN'; };
   const need = (name, ...ok) => { if (!ok.includes(av.state)) { av.violations.push(name + '@' + av.state); throw Object.assign(new Error(name), { name: 'InvalidStateError' }); } };
   const av = {
     state: 'NONE', log: [], violations: [], l: null, prepares: [], url: '', duration: 0, failUrls: {}, rects: [],
@@ -125,8 +127,8 @@ function fakeAvplay() {
     close() { av.state = 'NONE'; av.log.push('close'); },
     stop() { if (av.state !== 'NONE') av.state = 'IDLE'; av.log.push('stop'); },
     setListener(l) { av.l = l; },
-    setDisplayRect(x, y, w, h) { need('rect', 'IDLE', 'READY', 'PLAYING', 'PAUSED'); av.rects.push([x, y, w, h].join()); },
-    setDisplayMethod(m) { need('method', 'IDLE', 'READY', 'PLAYING', 'PAUSED'); av.method = m; },
+    setDisplayRect(x, y, w, h) { need('rect', 'IDLE', 'READY', 'PLAYING', 'PAUSED'); av.rects.push([x, y, w, h].join()); av.small = w < 1920 || h < 1080; look(); },
+    setDisplayMethod(m) { need('method', 'IDLE', 'READY', 'PLAYING', 'PAUSED'); av.method = m; look(); },
     setTimeoutForBuffering() { need('tfb', 'IDLE', 'READY', 'PLAYING', 'PAUSED'); },
     setBufferingParam() { need('buf', 'IDLE'); },
     setStreamingProperty(k, v) { need('prop', 'IDLE'); av.log.push(k + '=' + v); },

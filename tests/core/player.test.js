@@ -41,6 +41,18 @@ test('avplay: normal order, rect, headers, no call in a wrong state', (t) => {
   assert.equal(e.av.state, 'NONE');
   assert.deepEqual(e.av.violations, []);
 });
+test('avplay: the small preview has a picture, the whole screen keeps the chosen size', (t) => {
+  const e = boot(t), fit = 'PLAYER_DISPLAY_MODE_LETTER_BOX', fill = 'PLAYER_DISPLAY_MODE_FULL_SCREEN';
+  started(e, C('a')); assert.equal(e.av.dark, false); assert.equal(e.av.method, fill);
+  e.P.setRect(FULL); assert.equal(e.av.method, fit); assert.equal(e.av.dark, false);
+  e.P.setRect(WIN); assert.equal(e.av.dark, false); assert.equal(e.av.rects.at(-1), '1100,80,760,428');
+  e.P.setAspect('zoom'); assert.equal(e.av.dark, false, 'changing the size does not black out the preview');
+  e.P.setRect(FULL); assert.equal(e.av.method, 'PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO');
+  e.P.setAspect('fit'); assert.equal(e.av.method, fit);
+  started(e, C('b')); assert.equal(e.av.dark, false);
+  started(e, C('c'), FULL); assert.equal(e.av.method, fit);
+  assert.deepEqual(e.av.violations, []);
+});
 test('avplay: held channel key opens only the last channel', (t) => {
   const e = boot(t);
   e.P.play(C('0'), FULL); e.tick(20);

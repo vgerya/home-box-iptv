@@ -246,14 +246,20 @@
     function can() { var s = st(); return s === 'IDLE' || s === 'READY' || s === 'PLAYING' || s === 'PAUSED'; }
     function active() { var s = st(); return s === 'READY' || s === 'PLAYING' || s === 'PAUSED'; }
 
+    /* Some sets (reported on 2020 and 2022 models) show no picture, only sound, for a letterboxed stream in a rect
+       smaller than the screen, without an error. So the preview always uses the full-screen method, which fills its rect; the chosen picture size
+       applies to the whole screen. The method that shows a picture in both rects is the one in force while they change. */
+    var shape = 'fit', box = null;
+    function rect(r) { attempt(function () { av.setDisplayRect(r.x, r.y, r.w, r.h); }); }
+    function method(a) { attempt(function () { av.setDisplayMethod(METHOD[a]); }); }
     function place(r) {
+      var small = r.w < 1920 || r.h < 1080;
+      box = r;
       if (el) px(el, r);
-      if (can()) attempt(function () { av.setDisplayRect(r.x, r.y, r.w, r.h); });
-    }
-    function method(a) {
       if (!can()) return;
-      attempt(function () { av.setDisplayMethod(METHOD[a]); });
+      if (small) { method('fill'); rect(r); } else { rect(r); method(shape); }
     }
+    function setShape(a) { shape = a; if (box) place(box); }
     function code(e) {
       var s = String(e && (e.name || e.message) || e || '');
       if (/NOT_SUPPORTED|NotSupported/i.test(s)) return 'FORMAT';
@@ -315,8 +321,8 @@
           });
           listenerOn = true;
         });
+        shape = aspect;
         place(r);
-        method(aspect);
         /* the next calls are legal in IDLE only */
         attempt(function () { av.setTimeoutForBuffering(10); });
         attempt(function () { av.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', 2); });
@@ -334,7 +340,7 @@
       },
       close: close,
       setRect: place,
-      setAspect: method,
+      setAspect: setShape,
       pause: function () { if (st() !== 'PLAYING') return false; av.pause(); return true; },
       resume: function () { if (st() !== 'PAUSED') return false; av.play(); return true; },
       suspend: function () { if (!active()) return false; av.suspend(); return true; },
