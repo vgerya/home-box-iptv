@@ -3,7 +3,7 @@
 #   bash install-tv.sh <TV address>            e.g. 192.168.1.20
 # Optional: PROFILE=<certificate profile>  WGT=<path to HomeBoxIPTV.wgt>  TIZEN_STUDIO=<folder>
 set -u
-REF=c6cb4f467c77c970fdbcb8b53f708acf5f519ca0  # the version that passed acceptance
+REF=7672cc88f3d41702ca437377c4682cab2411887f  # the version that passed acceptance
 REPO=vgerya/home-box-iptv
 APP=HmBoxIPTV1.HomeBoxIPTV
 
