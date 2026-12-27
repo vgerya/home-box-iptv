@@ -18,7 +18,7 @@ var os = hostRequire('os');
 var crypto = hostRequire('crypto');
 
 var ENV = (typeof process !== 'undefined' && process.env) || {};
-var VERSION = '1.0.0';
+var VERSION = '1.0.1';
 var PORT_FIRST = 8899, PORT_LAST = 8909;
 
 var MB = 1024 * 1024;
