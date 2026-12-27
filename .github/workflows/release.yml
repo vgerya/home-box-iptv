@@ -9,10 +9,6 @@ on:
         type: choice
         options: [Samsung TV, Android]
         default: Samsung TV
-      version:
-        description: Версия, например 1.0.0
-        required: true
-        default: 1.0.1
       preview:
         description: Предварительный релиз
         type: boolean
@@ -27,16 +23,12 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      VERSION: ${{ inputs.version }}
       PREVIEW: ${{ inputs.preview }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-
-      - name: Проверить номер версии
-        run: '[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Версия должна быть вида 1.0.0"; exit 1; }'
 
       # --- Samsung TV -------------------------------------------------------
       - name: Собрать пакет для Samsung
@@ -47,7 +39,8 @@ jobs:
           [ -n "$REF" ] || { echo "::error::В tools/install-tv.sh нет номера коммита"; exit 1; }
           mkdir -p out /tmp/tv
           git archive "$REF" | tar x -C /tmp/tv
-          grep -q " version=\"$VERSION\"" /tmp/tv/app/config.xml || { echo "::error::В app/config.xml другая версия"; exit 1; }
+          VERSION=$(sed -n 's/.* version="\([0-9.]*\)" viewmodes.*/\1/p' /tmp/tv/app/config.xml)
+          [ -n "$VERSION" ] || { echo "::error::Не нашёл версию в app/config.xml"; exit 1; }
           (cd /tmp/tv/app && zip -q -9 -r -X "$GITHUB_WORKSPACE/out/HomeBoxIPTV.wgt" . -x 'service/phone.html' -x '.*' -x '*/.*')
           cp docs/INSTALL-TV.md tools/install-tv.sh out/
           cat > notes.md <<'T'
@@ -82,7 +75,8 @@ jobs:
           ALIAS: ${{ secrets.HOMEBOX_KEY_ALIAS }}
         run: |
           [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] && [ -n "$ALIAS" ] || { echo "::error::Добавьте секреты HOMEBOX_KEYSTORE_BASE64, HOMEBOX_KEYSTORE_PASSWORD и HOMEBOX_KEY_ALIAS"; exit 1; }
-          grep -q "versionName = \"$VERSION\"" android/app/build.gradle.kts || { echo "::error::В android/app/build.gradle.kts другая версия"; exit 1; }
+          VERSION=$(sed -n 's/.*versionName = "\([0-9.]*\)".*/\1/p' android/app/build.gradle.kts)
+          [ -n "$VERSION" ] || { echo "::error::Не нашёл версию в android/app/build.gradle.kts"; exit 1; }
           umask 077
           printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$RUNNER_TEMP/release.jks" "$PASSWORD" "$ALIAS" "$PASSWORD" > "$RUNNER_TEMP/keys.properties"
@@ -106,6 +100,7 @@ jobs:
 
       - name: Создать релиз
         run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::Релиз $TAG уже выпущен, новых изменений нет"; exit 1; fi
           (cd out && sha256sum * > SHA256SUMS.txt)
           [ "$PREVIEW" = true ] && FLAG=--prerelease || FLAG=
           gh release create "$TAG" out/* --target "$TARGET" --title "$TITLE" --notes-file notes.md $FLAG
