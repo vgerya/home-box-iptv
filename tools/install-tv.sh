@@ -32,10 +32,44 @@ else
 fi
 
 say "2/4 Подключаюсь к телевизору $IP"
-"$SDB" connect "$IP" || true
-sleep 1
-TV="$("$SDB" devices | awk -v ip="$IP:" 'index($1, ip) == 1 && $2 == "device" { print $3; exit }')"
-[ -n "$TV" ] || die "телевизор не отвечает. Проверьте, что он включён, его адрес не изменился, а в Developer mode указан адрес этого компьютера"
+# Samsung sets describe themselves on port 8001: model, developer mode and the computer they accept
+about() { curl -s --max-time "${2:-4}" "http://$1:8001/api/v2/" 2>/dev/null; }
+field() { sed -n 's/.*"'"$1"'" *: *"\([^"]*\)".*/\1/p' | head -1; }
+my_ip() {
+  if command -v ipconfig >/dev/null 2>&1 && [ "$(uname)" = Darwin ]; then
+    ipconfig getifaddr "$(route -n get "$1" 2>/dev/null | awk '/interface:/ { print $2 }')" 2>/dev/null
+  else ip route get "$1" 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1; fi
+}
+link() {
+  "$SDB" disconnect "$IP:26101" >/dev/null 2>&1    # drop a stale connection: it is listed but dead
+  OUT="$("$SDB" connect "$IP" 2>&1)"; echo "$OUT"; sleep 1
+  case "$OUT" in *failed*|*error*|*refused*) TV=""; return 1 ;; esac
+  TV="$("$SDB" devices | awk -v ip="$IP:" 'index($1, ip) == 1 && $2 == "device" { print $3; exit }')"
+  [ -n "$TV" ]
+}
+if ! link; then
+  INFO="$(about "$IP")"; ME="$(my_ip "$IP")"
+  if [ -z "$INFO" ] && [ -n "$ME" ]; then
+    NET="${ME%.*}"; echo "По адресу $IP телевизора нет. Ищу в сети $NET.x, это несколько секунд"
+    for i in $(seq 1 254); do
+      ( about "$NET.$i" 3 | grep -qi '"modelName"' && echo "$NET.$i" >> "$WORK/found" ) &
+    done; wait
+    if [ -s "$WORK/found" ]; then
+      while read -r a; do echo "  $a  $(about "$a" | field modelName)"; done < "$WORK/found"
+      [ "$(wc -l < "$WORK/found")" -eq 1 ] || die "нашёл несколько телевизоров Samsung. Запустите команду ещё раз с нужным адресом из списка"
+      IP="$(cat "$WORK/found")"; INFO="$(about "$IP")"; ME="$(my_ip "$IP")"; echo "Нашёл телевизор: $IP"
+    fi
+  fi
+  [ -n "$INFO" ] || die "не нашёл телевизор в сети. Включите его, проверьте, что он и компьютер в одной домашней сети, и выключите VPN. На Mac: Системные настройки, Конфиденциальность и безопасность, Локальная сеть, включите Терминал"
+  MODE="$(printf %s "$INFO" | field developerMode)"; HOST="$(printf %s "$INFO" | field developerIP)"
+  [ "$MODE" != 0 ] || die "телевизор на месте ($IP), но режим разработчика выключен. Apps, наберите 12345, включите Developer mode, впишите ${ME:-адрес этого компьютера} и перезагрузите телевизор"
+  if [ -n "$HOST" ] && [ -n "$ME" ] && [ "$HOST" != "$ME" ]; then
+    die "телевизор на месте ($IP), но разрешает подключаться компьютеру $HOST, а адрес этого сейчас $ME. На телевизоре: Apps, наберите 12345, впишите $ME, нажмите OK и перезагрузите телевизор"
+  fi
+  echo "Телевизор на месте, пробую ещё раз"
+  "$SDB" kill-server >/dev/null 2>&1; sleep 1; "$SDB" start-server >/dev/null 2>&1; sleep 1
+  link || die "телевизор $IP на месте и разрешает этот компьютер, но не подключается. Удерживайте кнопку питания на пульте 5 секунд, пока телевизор не перезагрузится, и запустите команду снова"
+fi
 echo "Телевизор: $TV"
 
 say "3/4 Подписываю"
@@ -62,6 +96,6 @@ SIGNED="$(ls "$WORK"/signed/*.wgt 2>/dev/null | head -1)"
 
 say "4/4 Устанавливаю"
 "$TIZEN" install -n "$SIGNED" -t "$TV" 2>&1 | tee "$WORK/log"
-grep -qi 'successfully installed' "$WORK/log" || die "телевизор не принял приложение. Пришлите текст выше"
+grep -qi 'successfully installed' "$WORK/log" || die "телевизор не принял приложение. Если выше написано про transfer, связь оборвалась: запустите команду ещё раз. Иначе пришлите текст выше"
 "$TIZEN" run -p "$APP" -t "$TV" || true
 say "Готово: Home Box IPTV на телевизоре. Наведите телефон на QR-код на экране."
